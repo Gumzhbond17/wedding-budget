@@ -6,26 +6,12 @@ use App\Models\Category;
 use App\Models\Expense;
 use App\Models\ExpensePayment;
 use App\Models\GiftEnvelope;
+use App\Models\Payer;
 use App\Models\Revenue;
 use App\Models\Wedding;
 use App\Services\RecordsCsvExporter;
-use Illuminate\Testing\TestResponse;
 
 beforeEach(fn () => $this->travelTo('2026-11-18 09:00'));
-
-/**
- * @return list<list<string>> CSV rows, after checking the UTF-8 BOM
- */
-function csvRows(TestResponse $response): array
-{
-    $content = $response->streamedContent();
-    expect($content)->toStartWith("\u{FEFF}");
-
-    return array_map(
-        fn (string $line) => str_getcsv($line, ',', '"', ''),
-        explode("\r\n", rtrim(substr($content, 3), "\r\n")),
-    );
-}
 
 it('exports revenues with original amount, currency, rate and base amount', function () {
     $wedding = Wedding::factory()->create(['name' => 'Vanh & Noy']);
@@ -69,24 +55,30 @@ it('exports gift envelopes in the base currency, escaping formulas', function ()
     ]);
 });
 
-it('exports expenses with original and base amounts and the outstanding balance', function () {
+it('exports only expense payments, each with its original amount, rate and base amount', function () {
     $wedding = Wedding::factory()->create();
     $category = Category::factory()->expense()->for($wedding)->create(['name' => 'Venue']);
     $expense = Expense::factory()->for($wedding)->for($category)->inCurrency(Currency::THB, '620.00000000', '30000.00')
         ->invoiced('32000.00')
-        ->create(['description' => 'ຫ້ອງຈັດງານ', 'vendor_name' => 'Don Chan Palace', 'due_date' => '2026-12-05', 'notes' => null]);
-    ExpensePayment::factory()->for($expense)->create(['amount' => '10000.00', 'exchange_rate' => '615.00000000']);
-    Expense::factory()->for($wedding)->create()->delete();
+        ->create(['description' => 'ຫ້ອງຈັດງານ', 'vendor_name' => 'Don Chan Palace', 'notes' => 'Deposit first']);
+    $payment = ExpensePayment::factory()->for($expense)->create([
+        'amount' => '10000.00', 'exchange_rate' => '615.00000000', 'paid_date' => '2026-11-10', 'payment_method' => 'cash',
+        'payer_id' => ($payer = Payer::factory()->for($wedding)->create(['name' => 'ແມ່ເຈົ້າບ່າວ']))->id, 'notes' => null,
+    ]);
+    // Nothing paid: not exported.
+    Expense::factory()->for($wedding)->create();
+    // Payment of a soft-deleted expense: not exported.
+    $trashed = Expense::factory()->for($wedding)->create();
+    ExpensePayment::factory()->for($trashed)->create();
+    $trashed->delete();
 
     $rows = csvRows($this->actingAs($wedding->user)->get(route('v1.weddings.exports.expenses', $wedding))->assertOk());
 
     expect($rows)->toBe([
-        ['ID', 'Category', 'Description', 'Vendor', 'Status', 'Due date',
-            'Currency', 'Exchange rate', 'Estimated amount', 'Actual amount', 'Paid amount', 'Outstanding amount', 'Outstanding basis',
-            'Base estimated (LAK)', 'Base actual (LAK)', 'Base paid (LAK)', 'Notes'],
-        [(string) $expense->id, 'Venue', 'ຫ້ອງຈັດງານ', 'Don Chan Palace', 'partially_paid', '2026-12-05',
-            'THB', '620.00000000', '30000.00', '32000.00', '10000.00', '22000.00', 'actual',
-            '18600000.00', '19840000.00', '6150000.00', ''],
+        ['Payment ID', 'Expense ID', 'Paid date', 'Payer ID', 'Payer', 'Category', 'Description', 'Vendor', 'Payment method',
+            'Amount', 'Currency', 'Exchange rate', 'Base amount (LAK)', 'Notes', 'Payment notes'],
+        [(string) $payment->id, (string) $expense->id, '2026-11-10', (string) $payer->id, 'ແມ່ເຈົ້າບ່າວ', 'Venue', 'ຫ້ອງຈັດງານ', 'Don Chan Palace', 'cash',
+            '10000.00', 'THB', '615.00000000', '6150000.00', 'Deposit first', ''],
     ]);
 });
 
@@ -134,17 +126,19 @@ it('lets the SPA read the file name across origins', function () {
 
 it('neutralizes spreadsheet formulas in text cells', function () {
     $wedding = Wedding::factory()->create();
-    Expense::factory()->for($wedding)->create([
+    ExpensePayment::factory()->for(Expense::factory()->for($wedding)->create([
         'description' => '=HYPERLINK("http://evil.example","Click")',
         'vendor_name' => '@SUM(1+1)*cmd|\' /C calc\'!A0',
         'notes' => '+1+2',
-    ]);
-    Expense::factory()->for($wedding)->create(['description' => '-2+3', 'vendor_name' => "\tTabbed", 'notes' => 'Plain = safe']);
+    ]))->create(['payer_id' => Payer::factory()->for($wedding)->create(['name' => '=cmd'])->id]);
+    ExpensePayment::factory()->for(Expense::factory()->for($wedding)->create([
+        'description' => '-2+3', 'vendor_name' => "\tTabbed", 'notes' => 'Plain = safe',
+    ]))->create(['payer_id' => Payer::factory()->for($wedding)->create(['name' => 'Bride'])->id]);
 
     $rows = csvRows($this->actingAs($wedding->user)->get(route('v1.weddings.exports.expenses', $wedding)));
 
-    expect([$rows[1][2], $rows[1][3], $rows[1][16]])->toBe(['\'=HYPERLINK("http://evil.example","Click")', '\'@SUM(1+1)*cmd|\' /C calc\'!A0', "'+1+2"])
-        ->and([$rows[2][2], $rows[2][3], $rows[2][16]])->toBe(["'-2+3", "'\tTabbed", 'Plain = safe']);
+    expect([$rows[1][4], $rows[1][6], $rows[1][7], $rows[1][13]])->toBe(["'=cmd", '\'=HYPERLINK("http://evil.example","Click")', '\'@SUM(1+1)*cmd|\' /C calc\'!A0', "'+1+2"])
+        ->and([$rows[2][4], $rows[2][6], $rows[2][7], $rows[2][13]])->toBe(['Bride', "'-2+3", "'\tTabbed", 'Plain = safe']);
 });
 
 it('escapes only cells that start with a formula character', function (string $cell, string $expected) {

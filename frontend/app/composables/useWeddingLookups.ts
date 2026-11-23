@@ -1,13 +1,18 @@
-import type { Category, CategoryType, CollectionResponse, ExchangeRate, PaginatedResponse } from '~/types/api'
+import type { Category, CategoryType, CollectionResponse, ExchangeRate, PaginatedResponse, Payer } from '~/types/api'
 
 /**
- * Categories and exchange rates of a wedding, for record forms and filters: category
- * pickers, and the rate preview that shows which rate a save will use.
+ * Categories, exchange rates and payers of a wedding, for record forms and filters: category
+ * and payer pickers, and the rate preview that shows which rate a save will use.
  */
 export function useWeddingLookups(weddingId: Ref<number>) {
   const api = useApi()
   const categories = ref<Category[]>([])
   const rates = ref<ExchangeRate[]>([])
+  const payers = ref<Payer[]>([])
+
+  async function loadPayers(): Promise<void> {
+    payers.value = (await api.get<CollectionResponse<Payer>>(`/weddings/${weddingId.value}/payers`)).data
+  }
 
   async function loadCategories(): Promise<void> {
     categories.value = (await api.get<CollectionResponse<Category>>(`/weddings/${weddingId.value}/categories`)).data
@@ -32,5 +37,5 @@ export function useWeddingLookups(weddingId: Ref<number>) {
     return categories.value.filter(category => category.type === type)
   }
 
-  return { categories, rates, categoriesOf, loadCategories, loadRates }
+  return { categories, rates, payers, categoriesOf, loadCategories, loadRates, loadPayers }
 }

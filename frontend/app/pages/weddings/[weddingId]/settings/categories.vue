@@ -12,7 +12,7 @@ const categoryName = useCategoryName()
 const route = useRoute()
 const router = useRouter()
 const api = useApi()
-const toast = useToast()
+const alert = useAlert()
 const { format } = useCurrency()
 
 useHead({ title: () => t('settings.categories') })
@@ -76,41 +76,30 @@ function openEdit(category: Category): void {
 }
 
 async function onSaved(): Promise<void> {
-  toast.add({ title: t('categories.saved'), color: 'success', icon: 'i-lucide-check' })
-  await load()
+  await Promise.all([alert.success(t('categories.saved')), load()])
 }
 
-// Delete
-const deleting = ref<Category | null>(null)
-const deleteOpen = ref(false)
-const deleteError = ref<string | null>(null)
-const deleteBusy = ref(false)
+async function askDelete(category: Category): Promise<void> {
+  const deleted = await alert.confirmDestructive({
+    title: t('categories.deleteTitle', { name: categoryName(category.name) }),
+    text: t('categories.deleteDescription'),
+    confirmLabel: t('common.delete'),
+    action: async () => {
+      try {
+        await api.delete(`/weddings/${weddingId.value}/categories/${category.id}`, { expectedStatuses: DIALOG_ERROR_STATUSES })
+      } catch (error) {
+        // 409: still used by records; explained in the dialog, which stays open.
+        if (error instanceof ApiError && error.status === 409) {
+          return t('categories.inUse', { name: categoryName(category.name) })
+        }
 
-function askDelete(category: Category): void {
-  deleting.value = category
-  deleteError.value = null
-  deleteOpen.value = true
-}
-
-async function confirmDelete(): Promise<void> {
-  if (!deleting.value) {
-    return
-  }
-
-  deleteBusy.value = true
-
-  try {
-    // 409: still used by records. Shown in the dialog instead of a toast.
-    await api.delete(`/weddings/${weddingId.value}/categories/${deleting.value.id}`, { expectedStatuses: [409] })
-    deleteOpen.value = false
-    toast.add({ title: t('categories.deleted'), color: 'success', icon: 'i-lucide-check' })
-    await load()
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 409) {
-      deleteError.value = t('categories.inUse', { name: categoryName(deleting.value.name) })
+        throw error
+      }
     }
-  } finally {
-    deleteBusy.value = false
+  })
+
+  if (deleted) {
+    await Promise.all([alert.success(t('categories.deleted')), load()])
   }
 }
 </script>
@@ -226,16 +215,6 @@ async function confirmDelete(): Promise<void> {
       :type="type"
       :category="editing"
       @saved="onSaved"
-    />
-
-    <ConfirmModal
-      v-model:open="deleteOpen"
-      :title="$t('categories.deleteTitle', { name: categoryName(deleting?.name) })"
-      :description="$t('categories.deleteDescription')"
-      :confirm-label="$t('common.delete')"
-      :loading="deleteBusy"
-      :error="deleteError"
-      @confirm="confirmDelete"
     />
   </div>
 </template>

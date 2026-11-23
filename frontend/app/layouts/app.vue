@@ -25,6 +25,7 @@ const sectionItems = computed<NavigationMenuItem[]>(() => {
         { label: t('nav.revenues'), icon: 'i-lucide-hand-coins', to: `/weddings/${id}/revenues` },
         { label: t('nav.giftEnvelopes'), icon: 'i-lucide-mail', to: `/weddings/${id}/gift-envelopes` },
         { label: t('nav.expenses'), icon: 'i-lucide-receipt', to: `/weddings/${id}/expenses` },
+        { label: t('nav.report'), icon: 'i-lucide-file-bar-chart', to: `/weddings/${id}/report` },
         { label: t('nav.settings'), icon: 'i-lucide-settings', to: `/weddings/${id}/settings` }
       ]
 })
@@ -67,7 +68,11 @@ async function logout(): Promise<void> {
 
 <template>
   <div class="flex min-h-dvh flex-col">
-    <UHeader :toggle="false">
+    <!-- print:hidden: a printed report shows the report only. -->
+    <UHeader
+      :toggle="false"
+      class="print:hidden"
+    >
       <template #left>
         <NuxtLink
           to="/weddings"
@@ -123,7 +128,7 @@ async function logout(): Promise<void> {
             linkLeadingIcon: 'hidden sm:inline-flex',
             linkLabel: 'overflow-visible whitespace-nowrap'
           }"
-          class="-mx-2.5 mb-6 border-b border-default"
+          class="-mx-2.5 mb-6 border-b border-default print:hidden"
         />
         <slot />
       </UContainer>

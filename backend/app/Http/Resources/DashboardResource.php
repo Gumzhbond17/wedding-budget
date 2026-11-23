@@ -62,7 +62,7 @@ class DashboardResource extends JsonResource
             'expense_breakdown' => array_map(fn (array $slice): array => [
                 'category_id' => $slice['category_id'],
                 'name' => $slice['name'],
-                'committed' => $money($slice['committed']),
+                'paid' => $money($slice['paid']),
                 'share_percent' => $slice['share_percent'],
             ], $this->resource['expense_breakdown']),
             'unplanned_spending' => array_map(fn (array $category): array => [

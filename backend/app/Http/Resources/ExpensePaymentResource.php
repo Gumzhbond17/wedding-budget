@@ -27,6 +27,12 @@ class ExpensePaymentResource extends JsonResource
             'base_amount' => $this->money($this->base_amount, $this->expense->wedding->base_currency),
             'paid_date' => $this->paid_date->toDateString(),
             'payment_method' => $this->payment_method,
+            'payer_id' => $this->payer_id,
+            // Loaded by every endpoint that returns payments (lists, expense, payment writes).
+            'payer' => $this->whenLoaded('payer', fn (): ?array => $this->payer === null ? null : [
+                'id' => $this->payer->id,
+                'name' => $this->payer->name,
+            ]),
             'notes' => $this->notes,
             // Metadata only. The file is reachable solely through a short-lived signed URL
             // from GET .../payments/{payment}/receipt, never a storage path.

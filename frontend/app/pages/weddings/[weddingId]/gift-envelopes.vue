@@ -15,7 +15,7 @@ definePageMeta({
 
 const { t, d } = useI18n()
 const api = useApi()
-const toast = useToast()
+const alert = useAlert()
 const route = useRoute()
 const router = useRouter()
 const { format } = useCurrency()
@@ -149,9 +149,6 @@ const columns = computed<TableColumn<GiftEnvelope>[]>(() => [
 // Dialogs
 const formOpen = ref(false)
 const editing = ref<GiftEnvelope | null>(null)
-const deleteOpen = ref(false)
-const deleting = ref<GiftEnvelope | null>(null)
-const deleteBusy = ref(false)
 /** The date of the last envelope saved, so a batch typed later keeps its day. */
 const lastDate = ref<string | null>(null)
 const defaultDate = computed(() => lastDate.value ?? wedding.value?.wedding_date ?? todayInAppTimezone())
@@ -161,33 +158,24 @@ function openForm(envelope: GiftEnvelope | null): void {
   formOpen.value = true
 }
 
-function askDelete(envelope: GiftEnvelope): void {
-  deleting.value = envelope
-  deleteOpen.value = true
-}
-
 async function onSaved(envelope: GiftEnvelope): Promise<void> {
   lastDate.value = envelope.received_date
-  toast.add({ title: t('giftEnvelopes.saved', { name: envelope.full_name }), color: 'success', icon: 'i-lucide-check' })
-  await load()
+  // Toast mode: the form may stay open for the next envelope, and must keep the focus.
+  await Promise.all([alert.success(t('giftEnvelopes.saved', { name: envelope.full_name }), undefined, { toast: true }), load()])
 }
 
-async function confirmDelete(): Promise<void> {
-  if (!deleting.value) {
-    return
-  }
+async function askDelete(envelope: GiftEnvelope): Promise<void> {
+  const deleted = await alert.confirmDestructive({
+    title: t('giftEnvelopes.deleteTitle', { name: envelope.full_name }),
+    text: t('giftEnvelopes.deleteDescription'),
+    confirmLabel: t('common.delete'),
+    action: async () => {
+      await api.delete(`/weddings/${weddingId.value}/gift-envelopes/${envelope.id}`, { expectedStatuses: DIALOG_ERROR_STATUSES })
+    }
+  })
 
-  deleteBusy.value = true
-
-  try {
-    await api.delete(`/weddings/${weddingId.value}/gift-envelopes/${deleting.value.id}`)
-    deleteOpen.value = false
-    toast.add({ title: t('giftEnvelopes.deleted'), color: 'success', icon: 'i-lucide-check' })
-    await load()
-  } catch {
-    // Toasted by useApi.
-  } finally {
-    deleteBusy.value = false
+  if (deleted) {
+    await Promise.all([alert.success(t('giftEnvelopes.deleted')), load()])
   }
 }
 </script>
@@ -429,15 +417,6 @@ async function confirmDelete(): Promise<void> {
       :envelope="editing"
       :default-date="defaultDate"
       @saved="onSaved"
-    />
-
-    <ConfirmModal
-      v-model:open="deleteOpen"
-      :title="$t('giftEnvelopes.deleteTitle', { name: deleting?.full_name ?? '' })"
-      :description="$t('giftEnvelopes.deleteDescription')"
-      :confirm-label="$t('common.delete')"
-      :loading="deleteBusy"
-      @confirm="confirmDelete"
     />
   </div>
 </template>

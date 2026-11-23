@@ -24,6 +24,8 @@ class StoreExpensePaymentRequest extends FormRequest
             'currency' => ['sometimes', Rule::enum(Currency::class)],
             'paid_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'payment_method' => ['nullable', Rule::enum(PaymentMethod::class)],
+            // Who paid, from the wedding's payer list; ManageExpensePayment checks the wedding.
+            'payer_id' => ['nullable', 'integer'],
             'notes' => ['nullable', 'string', 'max:5000'],
         ];
     }

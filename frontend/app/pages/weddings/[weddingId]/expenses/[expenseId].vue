@@ -2,9 +2,9 @@
 import type { Expense, ExpensePayment, ResourceResponse } from '~/types/api'
 
 /**
- * One expense with its payments (in date order, as the API returns them). Status, paid and
- * outstanding are recalculated by the API after every payment change, so the page simply
- * reloads the expense.
+ * One expense with its payments (in date order, as the API returns them). Only the amount
+ * actually paid is shown; the API recalculates it after every payment change, so the page
+ * simply reloads the expense.
  */
 definePageMeta({
   layout: 'app',
@@ -16,7 +16,7 @@ const { t, d } = useI18n()
 const categoryName = useCategoryName()
 const route = useRoute()
 const api = useApi()
-const toast = useToast()
+const alert = useAlert()
 const { formatAmount } = useCurrency()
 const { weddingId } = useCurrentWedding()
 const lookups = useWeddingLookups(weddingId)
@@ -40,7 +40,7 @@ async function load(): Promise<void> {
 watch([weddingId, expenseId], load, { immediate: true })
 
 onMounted(() => {
-  Promise.all([lookups.loadCategories(), lookups.loadRates()]).catch(() => {})
+  Promise.all([lookups.loadCategories(), lookups.loadRates(), lookups.loadPayers()]).catch(() => {})
 })
 
 function date(value: string | null): string {
@@ -49,73 +49,61 @@ function date(value: string | null): string {
 
 // Expense dialogs
 const editOpen = ref(false)
-const deleteOpen = ref(false)
-const deleteBusy = ref(false)
 
 async function openEdit(): Promise<void> {
   editOpen.value = true
-  await lookups.loadRates().catch(() => {})
+  await Promise.all([lookups.loadRates(), lookups.loadPayers()]).catch(() => {})
 }
 
 async function onExpenseSaved(): Promise<void> {
-  toast.add({ title: t('expenses.saved'), color: 'success', icon: 'i-lucide-check' })
-  await load()
+  await Promise.all([alert.success(t('expenses.saved')), load()])
 }
 
-async function deleteExpense(): Promise<void> {
-  deleteBusy.value = true
+async function askDeleteExpense(): Promise<void> {
+  if (!expense.value) {
+    return
+  }
 
-  try {
-    await api.delete(`/weddings/${weddingId.value}/expenses/${expenseId.value}`)
-    deleteOpen.value = false
-    toast.add({ title: t('expenses.deleted'), color: 'success', icon: 'i-lucide-check' })
-    await navigateTo(backLink.value)
-  } catch {
-    // Toasted by useApi.
-  } finally {
-    deleteBusy.value = false
+  const deleted = await alert.confirmDestructive({
+    title: t('expenses.deleteTitle', { description: expense.value.description }),
+    text: t('records.deleteDescription'),
+    confirmLabel: t('common.delete'),
+    action: async () => {
+      await api.delete(`/weddings/${weddingId.value}/expenses/${expenseId.value}`, { expectedStatuses: DIALOG_ERROR_STATUSES })
+    }
+  })
+
+  if (deleted) {
+    await Promise.all([alert.success(t('expenses.deleted')), navigateTo(backLink.value)])
   }
 }
 
 // Payment dialogs
 const paymentOpen = ref(false)
 const editingPayment = ref<ExpensePayment | null>(null)
-const paymentDeleteOpen = ref(false)
-const deletingPayment = ref<ExpensePayment | null>(null)
-const paymentDeleteBusy = ref(false)
 
 async function openPayment(payment: ExpensePayment | null): Promise<void> {
   editingPayment.value = payment
   paymentOpen.value = true
-  await lookups.loadRates().catch(() => {})
+  await Promise.all([lookups.loadRates(), lookups.loadPayers()]).catch(() => {})
 }
 
 async function onPaymentSaved(): Promise<void> {
-  toast.add({ title: t('payments.saved'), color: 'success', icon: 'i-lucide-check' })
-  await load()
+  await Promise.all([alert.success(t('payments.saved')), load()])
 }
 
-function askDeletePayment(payment: ExpensePayment): void {
-  deletingPayment.value = payment
-  paymentDeleteOpen.value = true
-}
+async function askDeletePayment(payment: ExpensePayment): Promise<void> {
+  const deleted = await alert.confirmDestructive({
+    title: t('payments.deleteTitle'),
+    text: `${date(payment.paid_date)} · ${formatAmount(payment.amount.amount, payment.amount.currency)}`,
+    confirmLabel: t('common.delete'),
+    action: async () => {
+      await api.delete(`/weddings/${weddingId.value}/expenses/${expenseId.value}/payments/${payment.id}`, { expectedStatuses: DIALOG_ERROR_STATUSES })
+    }
+  })
 
-async function deletePayment(): Promise<void> {
-  if (!deletingPayment.value) {
-    return
-  }
-
-  paymentDeleteBusy.value = true
-
-  try {
-    await api.delete(`/weddings/${weddingId.value}/expenses/${expenseId.value}/payments/${deletingPayment.value.id}`)
-    paymentDeleteOpen.value = false
-    toast.add({ title: t('payments.deleted'), color: 'success', icon: 'i-lucide-check' })
-    await load()
-  } catch {
-    // Toasted by useApi.
-  } finally {
-    paymentDeleteBusy.value = false
+  if (deleted) {
+    await Promise.all([alert.success(t('payments.deleted')), load()])
   }
 }
 </script>
@@ -146,17 +134,8 @@ async function deletePayment(): Promise<void> {
             {{ categoryName(expense.category?.name) }}<template v-if="expense.vendor_name">
               · {{ expense.vendor_name }}
             </template>
-            · {{ $t('expenses.fields.dueDate') }}: {{ date(expense.due_date) }}
           </p>
           <div class="mt-2 flex flex-wrap gap-1">
-            <StatusBadge :status="expense.status" />
-            <UBadge
-              v-if="expense.is_overpaid"
-              :label="$t('expenses.overpaid')"
-              color="warning"
-              variant="solid"
-              icon="i-lucide-triangle-alert"
-            />
             <UBadge
               :label="expense.currency"
               color="neutral"
@@ -177,49 +156,20 @@ async function deletePayment(): Promise<void> {
             color="error"
             variant="ghost"
             :aria-label="$t('common.deleteItem', { name: expense.description })"
-            @click="deleteOpen = true"
+            @click="askDeleteExpense"
           />
         </div>
       </div>
 
-      <UCard :ui="{ body: 'grid grid-cols-2 gap-4 lg:grid-cols-4' }">
-        <div>
-          <p class="text-xs text-muted">
-            {{ $t('expenses.fields.estimated') }}
-          </p>
-          <MoneyDisplay
-            :money="expense.estimated_amount"
-            :base="expense.base_estimated_amount"
-          />
-        </div>
-        <div>
-          <p class="text-xs text-muted">
-            {{ $t('expenses.fields.actual') }}
-          </p>
-          <MoneyDisplay
-            :money="expense.actual_amount"
-            :base="expense.base_actual_amount"
-            :empty="$t('expenses.noInvoice')"
-          />
-        </div>
-        <div>
-          <p class="text-xs text-muted">
-            {{ $t('expenses.fields.paid') }}
-          </p>
-          <MoneyDisplay
-            :money="expense.paid_amount"
-            :base="expense.base_paid_amount"
-          />
-        </div>
-        <div>
-          <p class="text-xs text-muted">
-            {{ $t('expenses.fields.outstanding') }}
-          </p>
-          <OutstandingAmount
-            :outstanding="expense.outstanding_amount"
-            class="items-start!"
-          />
-        </div>
+      <!-- Actual money only: the total of the payments below. -->
+      <UCard>
+        <p class="text-xs text-muted">
+          {{ $t('expenses.fields.amountPaid') }}
+        </p>
+        <MoneyDisplay
+          :money="expense.paid_amount"
+          :base="expense.base_paid_amount"
+        />
       </UCard>
 
       <section class="space-y-3">
@@ -255,6 +205,16 @@ async function deletePayment(): Promise<void> {
               <div>
                 <p class="font-medium text-highlighted">
                   {{ date(payment.paid_date) }}
+                </p>
+                <p
+                  v-if="payment.payer"
+                  class="inline-flex items-center gap-1 text-sm text-highlighted"
+                >
+                  <UIcon
+                    name="i-lucide-user"
+                    class="size-3.5 text-muted"
+                  />
+                  {{ payment.payer.name }}
                 </p>
                 <p
                   v-if="payment.payment_method"
@@ -316,6 +276,7 @@ async function deletePayment(): Promise<void> {
         :wedding-id="weddingId"
         :categories="lookups.categoriesOf('expense')"
         :rates="lookups.rates.value"
+        :payers="lookups.payers.value"
         :expense="expense"
         @saved="onExpenseSaved"
       />
@@ -325,26 +286,9 @@ async function deletePayment(): Promise<void> {
         :wedding-id="weddingId"
         :expense="expense"
         :rates="lookups.rates.value"
+        :payers="lookups.payers.value"
         :payment="editingPayment"
         @saved="onPaymentSaved"
-      />
-
-      <ConfirmModal
-        v-model:open="deleteOpen"
-        :title="$t('expenses.deleteTitle', { description: expense.description })"
-        :description="$t('records.deleteDescription')"
-        :confirm-label="$t('common.delete')"
-        :loading="deleteBusy"
-        @confirm="deleteExpense"
-      />
-
-      <ConfirmModal
-        v-model:open="paymentDeleteOpen"
-        :title="$t('payments.deleteTitle')"
-        :description="deletingPayment ? `${date(deletingPayment.paid_date)} · ${formatAmount(deletingPayment.amount.amount, deletingPayment.amount.currency)}` : undefined"
-        :confirm-label="$t('common.delete')"
-        :loading="paymentDeleteBusy"
-        @confirm="deletePayment"
       />
     </template>
   </div>

@@ -3,7 +3,8 @@ import type { Dashboard } from '~/types/api'
 
 /**
  * Totals per original currency (LAK, USD, THB) with their snapshotted base equivalent, as the
- * API sends them: what was pledged and spent in each currency, not converted again.
+ * API sends them: what was received and paid in each currency, not converted again. Only
+ * actual money is reported (expected revenue and estimates are left out).
  */
 defineProps<{
   rows: Dashboard['per_currency']
@@ -34,9 +35,6 @@ const { label, symbol } = useCurrency()
           <div
             v-for="item in [
               { key: 'revenueReceived', pair: row.revenue.received },
-              { key: 'revenueExpected', pair: row.revenue.expected },
-              { key: 'expensesEstimated', pair: row.expenses.estimated },
-              { key: 'expensesActual', pair: row.expenses.actual },
               { key: 'expensesPaid', pair: row.expenses.paid }
             ]"
             :key="item.key"

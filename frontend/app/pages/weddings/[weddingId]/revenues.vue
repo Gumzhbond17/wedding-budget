@@ -14,7 +14,7 @@ definePageMeta({
 const { t, d } = useI18n()
 const categoryName = useCategoryName()
 const api = useApi()
-const toast = useToast()
+const alert = useAlert()
 const { format } = useCurrency()
 const { weddingId } = useCurrentWedding()
 const lookups = useWeddingLookups(weddingId)
@@ -74,9 +74,6 @@ const formOpen = ref(false)
 const editing = ref<Revenue | null>(null)
 const receiveOpen = ref(false)
 const receiving = ref<Revenue | null>(null)
-const deleteOpen = ref(false)
-const deleting = ref<Revenue | null>(null)
-const deleteBusy = ref(false)
 
 async function openForm(revenue: Revenue | null): Promise<void> {
   editing.value = revenue
@@ -91,48 +88,34 @@ async function openReceive(revenue: Revenue): Promise<void> {
   await lookups.loadRates().catch(() => {})
 }
 
-function askDelete(revenue: Revenue): void {
-  deleting.value = revenue
-  deleteOpen.value = true
-}
-
 async function onSaved(): Promise<void> {
-  toast.add({ title: t('revenues.saved'), color: 'success', icon: 'i-lucide-check' })
-  await load()
+  await Promise.all([alert.success(t('revenues.saved')), load()])
 }
 
 async function onReceived(revenue: Revenue): Promise<void> {
   // The rate was snapshotted again for the received date: say what was stored.
-  toast.add({
-    title: t('revenues.markReceived.done'),
-    description: revenue.amount.currency === revenue.base_amount.currency
-      ? format(revenue.amount)
-      : t('revenues.markReceived.doneBase', {
-          amount: format(revenue.base_amount),
-          rate: t('rates.pair', { from: revenue.amount.currency, rate: formatRate(revenue.exchange_rate, revenue.base_amount.currency) })
-        }),
-    color: 'success',
-    icon: 'i-lucide-check'
-  })
-  await load()
+  const detail = revenue.amount.currency === revenue.base_amount.currency
+    ? format(revenue.amount)
+    : t('revenues.markReceived.doneBase', {
+        amount: format(revenue.base_amount),
+        rate: t('rates.pair', { from: revenue.amount.currency, rate: formatRate(revenue.exchange_rate, revenue.base_amount.currency) })
+      })
+
+  await Promise.all([alert.success(t('revenues.markReceived.done'), detail), load()])
 }
 
-async function confirmDelete(): Promise<void> {
-  if (!deleting.value) {
-    return
-  }
+async function askDelete(revenue: Revenue): Promise<void> {
+  const deleted = await alert.confirmDestructive({
+    title: t('revenues.deleteTitle', { source: revenue.source }),
+    text: t('records.deleteDescription'),
+    confirmLabel: t('common.delete'),
+    action: async () => {
+      await api.delete(`/weddings/${weddingId.value}/revenues/${revenue.id}`, { expectedStatuses: DIALOG_ERROR_STATUSES })
+    }
+  })
 
-  deleteBusy.value = true
-
-  try {
-    await api.delete(`/weddings/${weddingId.value}/revenues/${deleting.value.id}`)
-    deleteOpen.value = false
-    toast.add({ title: t('revenues.deleted'), color: 'success', icon: 'i-lucide-check' })
-    await load()
-  } catch {
-    // Toasted by useApi.
-  } finally {
-    deleteBusy.value = false
+  if (deleted) {
+    await Promise.all([alert.success(t('revenues.deleted')), load()])
   }
 }
 </script>
@@ -307,15 +290,6 @@ async function confirmDelete(): Promise<void> {
       :revenue="receiving"
       :rates="lookups.rates.value"
       @saved="onReceived"
-    />
-
-    <ConfirmModal
-      v-model:open="deleteOpen"
-      :title="$t('revenues.deleteTitle', { source: deleting?.source ?? '' })"
-      :description="$t('records.deleteDescription')"
-      :confirm-label="$t('common.delete')"
-      :loading="deleteBusy"
-      @confirm="confirmDelete"
     />
   </div>
 </template>

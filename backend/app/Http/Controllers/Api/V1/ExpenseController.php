@@ -33,14 +33,17 @@ class ExpenseController extends Controller implements HasMiddleware
 
     public function index(ListExpensesRequest $request, Wedding $wedding, ListExpenses $expenses): AnonymousResourceCollection
     {
-        return ExpenseResource::collection($expenses->handle($wedding, $request->criteria('-created_at')));
+        return ExpenseResource::collection($expenses->handle($wedding, $request->criteria('-created_at'), $request->payerId()));
     }
 
-    public function store(StoreExpenseRequest $request, Wedding $wedding, ManageExpense $expenses): JsonResponse
+    /**
+     * Returned with its payments: a quick-entry expense's payment id is needed to attach its receipt.
+     */
+    public function store(StoreExpenseRequest $request, Wedding $wedding, ManageExpense $expenses, ListExpensePayments $payments): JsonResponse
     {
-        $expense = $expenses->create($wedding, $request->validated());
+        $expense = $expenses->create($wedding, $request->validated())->refresh()->setRelation('wedding', $wedding);
 
-        return ExpenseResource::make($expense->refresh()->setRelation('wedding', $wedding)->load('category'))
+        return ExpenseResource::make($expense->load('category')->setRelation('payments', $payments->handle($expense)))
             ->response()
             ->setStatusCode(201);
     }
@@ -50,9 +53,11 @@ class ExpenseController extends Controller implements HasMiddleware
         return ExpenseResource::make($expense->load('category')->setRelation('payments', $payments->handle($expense)));
     }
 
-    public function update(UpdateExpenseRequest $request, Wedding $wedding, Expense $expense, ManageExpense $expenses): ExpenseResource
+    public function update(UpdateExpenseRequest $request, Wedding $wedding, Expense $expense, ManageExpense $expenses, ListExpensePayments $payments): ExpenseResource
     {
-        return ExpenseResource::make($expenses->update($expense, $request->validated())->load('category'));
+        $expense = $expenses->update($expense, $request->validated());
+
+        return ExpenseResource::make($expense->load('category')->setRelation('payments', $payments->handle($expense)));
     }
 
     /**

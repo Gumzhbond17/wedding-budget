@@ -22,9 +22,13 @@ class UpdateExpenseRequest extends FormRequest
             'vendor_name' => ['sometimes', 'nullable', 'string', 'max:150'],
             'currency' => ['sometimes', Rule::enum(Currency::class)],
             'estimated_amount' => ['sometimes', new Money],
-            'actual_amount' => ['sometimes', 'nullable', new Money],
+            'actual_amount' => ['sometimes', 'nullable', $this->filled('paid_date') ? Money::positive() : new Money],
             'status' => ['sometimes', Rule::in(array_column(ExpenseStatus::userSettable(), 'value'))],
             'due_date' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+            // Keeps the expense's single payment at actual_amount on this date (ManageExpense).
+            'paid_date' => ['sometimes', 'required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            // Only stored together with paid_date, on the single quick-entry payment.
+            'payer_id' => ['exclude_without:paid_date', 'sometimes', 'nullable', 'integer'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:5000'],
         ];
     }

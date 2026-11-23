@@ -26,9 +26,13 @@ class StoreExpenseRequest extends FormRequest
             'vendor_name' => ['nullable', 'string', 'max:150'],
             'currency' => ['sometimes', Rule::enum(Currency::class)],
             'estimated_amount' => ['required', new Money],
-            'actual_amount' => ['nullable', new Money],
+            // A paid_date records the expense as already paid: one payment of actual_amount.
+            'actual_amount' => ['nullable', 'required_with:paid_date', $this->filled('paid_date') ? Money::positive() : new Money],
             'status' => ['sometimes', Rule::in(array_column(ExpenseStatus::userSettable(), 'value'))],
             'due_date' => ['nullable', 'date_format:Y-m-d'],
+            'paid_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+            // Stored on the quick-entry payment. Who paid (the wedding's payer list); checked against the wedding by ManageExpensePayment.
+            'payer_id' => ['exclude_without:paid_date', 'nullable', 'integer'],
             'notes' => ['nullable', 'string', 'max:5000'],
         ];
     }

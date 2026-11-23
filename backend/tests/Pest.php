@@ -6,11 +6,13 @@ use App\Models\ExchangeRate;
 use App\Models\Expense;
 use App\Models\ExpensePayment;
 use App\Models\GiftEnvelope;
+use App\Models\Payer;
 use App\Models\Revenue;
 use App\Models\User;
 use App\Models\Wedding;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /*
@@ -64,8 +66,10 @@ function seedWeddingGraph(string $currency = 'LAK', ?string $receiptPath = null)
         'currency' => 'LAK', 'exchange_rate' => '1', 'base_amount' => '50000000.00', 'created_at' => $now,
     ]);
     DB::table('gift_envelopes')->insert([envelopeRow($wedding), [...envelopeRow($wedding), 'deleted_at' => $now]]);
+    // Payers are RESTRICT parents of payments: the delete must remove payments first.
+    $payer = DB::table('payers')->insertGetId(['wedding_id' => $wedding, 'name' => 'Groom', 'created_at' => $now]);
     $expense = DB::table('expenses')->insertGetId(expenseRow($wedding, $expenseCategory, $currency));
-    DB::table('expense_payments')->insert([...paymentRow($expense, $currency), 'receipt_path' => $receiptPath]);
+    DB::table('expense_payments')->insert([...paymentRow($expense, $currency), 'receipt_path' => $receiptPath, 'payer_id' => $payer]);
 
     // A soft-deleted expense still holds physical FK references, so deletes must handle it too.
     $trashed = DB::table('expenses')->insertGetId([...expenseRow($wedding, $expenseCategory, $currency), 'deleted_at' => $now]);
@@ -111,7 +115,7 @@ function paymentRow(int $expense, string $currency = 'LAK'): array
 /**
  * Row counts per domain table that belong to the given wedding.
  *
- * @return array{weddings: int, categories: int, exchange_rates: int, revenues: int, gift_envelopes: int, expenses: int, expense_payments: int}
+ * @return array{weddings: int, categories: int, payers: int, exchange_rates: int, revenues: int, gift_envelopes: int, expenses: int, expense_payments: int}
  */
 function weddingRowCounts(int $wedding): array
 {
@@ -120,6 +124,7 @@ function weddingRowCounts(int $wedding): array
     return [
         'weddings' => DB::table('weddings')->where('id', $wedding)->count(),
         'categories' => DB::table('categories')->where('wedding_id', $wedding)->count(),
+        'payers' => DB::table('payers')->where('wedding_id', $wedding)->count(),
         'exchange_rates' => DB::table('exchange_rates')->where('wedding_id', $wedding)->count(),
         'revenues' => DB::table('revenues')->where('wedding_id', $wedding)->count(),
         'gift_envelopes' => DB::table('gift_envelopes')->where('wedding_id', $wedding)->count(),
@@ -135,21 +140,37 @@ function weddingRowCounts(int $wedding): array
 */
 
 /**
+ * @return list<list<string>> CSV rows, after checking the UTF-8 BOM
+ */
+function csvRows(TestResponse $response): array
+{
+    $content = $response->streamedContent();
+    expect($content)->toStartWith("\u{FEFF}");
+
+    return array_map(
+        fn (string $line) => str_getcsv($line, ',', '"', ''),
+        explode("\r\n", rtrim(substr($content, 3), "\r\n")),
+    );
+}
+
+/**
  * A wedding owned by $user with one of every nested resource, including a payment with a
  * receipt path. Records are created through factories; the receipts disk should be faked.
  *
- * @return array{wedding: Wedding, category: Category, exchangeRate: ExchangeRate, revenue: Revenue, giftEnvelope: GiftEnvelope, expense: Expense, payment: ExpensePayment}
+ * @return array{wedding: Wedding, category: Category, payer: Payer, exchangeRate: ExchangeRate, revenue: Revenue, giftEnvelope: GiftEnvelope, expense: Expense, payment: ExpensePayment}
  */
 function weddingGraphFor(User $user): array
 {
     $wedding = Wedding::factory()->for($user)->create();
     $expense = Expense::factory()->for($wedding)->invoiced()->create();
-    $payment = ExpensePayment::factory()->for($expense)->create(['amount' => '100000.00']);
+    $payer = Payer::factory()->for($wedding)->create();
+    $payment = ExpensePayment::factory()->for($expense)->create(['amount' => '100000.00', 'payer_id' => $payer->id]);
     $payment->forceFill(['receipt_path' => "payments/{$payment->id}/receipt.png", 'receipt_original_name' => 'receipt.png', 'receipt_mime_type' => 'image/png', 'receipt_size' => 10])->save();
 
     return [
         'wedding' => $wedding,
         'category' => Category::factory()->for($wedding)->create(),
+        'payer' => $payer,
         'exchangeRate' => ExchangeRate::factory()->for($wedding)->create(),
         'revenue' => Revenue::factory()->for($wedding)->create(),
         'giftEnvelope' => GiftEnvelope::factory()->for($wedding)->create(),

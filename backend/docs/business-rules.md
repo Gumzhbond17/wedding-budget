@@ -68,6 +68,31 @@ first when a rule changes. Schema-level guarantees are in `database/ERD.md`.
   never below 0, in the expense currency.
 - **Cancelled expenses**: their payments still count as paid (forfeited deposit), but
   outstanding = 0, and they are excluded from upcoming payments and commitments on the dashboard.
+- **Quick entry (decided 2026-11-23)**: the expense form records an expense once it is paid. It
+  has one amount (the amount actually paid, sent as both `estimated_amount` and `actual_amount`)
+  and a `paid_date`; no estimate, status or due date. When `paid_date` is sent, `ManageExpense`
+  creates (or, on edit, updates) the expense's single payment of `actual_amount` on that date in
+  the same transaction, through `ManageExpensePayment`, so the status derives to `paid`.
+  `actual_amount` must then be > 0 and `paid_date` not in the future. An edit with `paid_date`
+  on an expense with several payments fails with 422 on `paid_date`; those are edited per
+  payment. The API still accepts estimates, due dates and statuses without `paid_date`.
+- **Who paid (decided 2026-11-23)**: each wedding has a payer list managed in Settings
+  (`/api/v1/weddings/{wedding}/payers`, e.g. the groom, the bride's mother; not user accounts,
+  only the wedding owner logs in). Each payment has an optional `payer_id`, so the report groups
+  by id and a rename keeps every payment and report line together.
+  - Names are unique per wedding (case-insensitive), max 100. A payer still used by payments
+    (soft-deleted expenses included) cannot be deleted: 409 `payer_in_use`, RESTRICT foreign key.
+  - `ManageExpensePayment` checks that `payer_id` belongs to the expense's wedding (payments carry
+    no `wedding_id`, so no foreign key can); a foreign or missing id gets the same 422 message.
+  - Quick entry sends `payer_id` with `paid_date` and it is stored on the single payment; sent
+    without `paid_date` it is ignored. The expense form can add a new payer by typing its name.
+  - Shown in the expense list and page, exported in the CSV (`Payer ID`, `Payer`) and filterable
+    with `?payer_id=`.- **Expense list**: each row has `last_paid_date` (latest payment). `date_from` / `date_to` keep
+  expenses with at least one payment in the range; sortable by `base_paid_amount` and
+  `last_paid_date`. The SPA list and expense page show only the amount paid and the paid date.
+  The list, create and update responses embed the payments (with receipt metadata), so the SPA
+  attaches, opens (PhotoSwipe lightbox for images) or replaces a quick-entry expense's receipt
+  from the list or the form. The form uploads it after the save; a failed upload only warns.
 
 ## Gift envelopes
 
@@ -130,9 +155,14 @@ Implemented by `App\Services\DashboardSummaryService` (`GET /api/v1/weddings/{we
   health; a plan of 0 is red as soon as anything is committed.
 - **Unplanned spending**: expense categories with committed > 0 and no plan (`planned_amount`
   null). They have no health and are never listed as over budget; a plan of 0 is a plan (red).
-- **Expense breakdown**: committed per category (categories with nothing committed omitted),
-  largest committed first (ties by name), with a share rounded per slice to 2 decimals (shares
-  may add up to 99.99–100.01).
+- **Expense breakdown**: paid per category (categories with nothing paid omitted), largest paid
+  first (ties by name), with a share of total paid rounded per slice to 2 decimals (shares may add
+  up to 99.99–100.01). Paid, not committed, since 2026-11-23 (actual-money report below).
+- **Actual-money report (decided 2026-11-23)**: the SPA dashboard shows only received revenue
+  (gift envelopes included), paid expenses, net cash position, the paid breakdown, monthly cash
+  flow and the per-currency received / paid rows. Expected revenue, estimates, outstanding
+  balances, budget target, gaps, unallocated budget, upcoming payments and category health are
+  still computed by the API but not shown.
 - **Monthly cash flow**: inflow = received revenue and gift envelopes by `received_date`; outflow = payments by
   `paid_date` at their own rate snapshot (payments on cancelled expenses included). Months
   between the first and last movement are filled with zeros; `cumulative` ends at the net cash
@@ -143,6 +173,28 @@ Implemented by `App\Services\DashboardSummaryService` (`GET /api/v1/weddings/{we
   part of this list.
 - **"Today"** is the calendar date in `Asia/Vientiane`, whatever the server time zone.
 
+## Revenue and expense report
+
+Implemented by `App\Services\FinancialReportService` (`GET /api/v1/weddings/{wedding}/report`,
+CSV at `/exports/report`), decided 2026-11-23. Actual money only, in the base currency.
+
+- Optional period `?date_from=&date_to=` (inclusive, `date_to` ≥ `date_from`); none = all dates.
+- **Revenue**: received revenues by `received_date`, per revenue category, plus gift envelopes
+  by `received_date`, per guest group. Expected revenue is never counted.
+- **Expenses**: payments by `paid_date`, per expense category and per payer (grouped by payer
+  id, so a renamed payer stays one line); payments without a payer form one row with `id` and
+  `name` null ("not specified").
+- Totals: revenue received (envelopes included, also shown apart), expenses paid, net =
+  received − paid (may be negative).
+- Shares: revenue-category and envelope rows are shares of all money received; expense rows of
+  all money paid. Rounded per row to 2 decimals (sections may add up to 99.99–100.01). Rows are
+  largest first, ties by label.
+- SQL `SUM` of stored base snapshots, never re-converted; soft-deleted revenues, envelopes and
+  expenses (with their payments) are excluded. A fixed number of queries (4).
+- The CSV has one row per line (`Section`, `Item`, `Count`, `Amount`, `Share %`), codes
+  untranslated (`not_specified` for payments without a payer), same headers and formula
+  escaping as the other exports.
+
 ## CSV export
 
 - `GET /api/v1/weddings/{wedding}/exports/revenues` and `/exports/expenses`: policy-checked like
@@ -152,8 +204,11 @@ Implemented by `App\Services\DashboardSummaryService` (`GET /api/v1/weddings/{we
   kept through `filename*` (RFC 6266); `/ \ : * ? " < > |`, control characters and `%` are
   replaced with `-`, and runs of spaces, dots and hyphens become one `-`. The ASCII `filename` fallback is a slug of the name, or `wedding-<id>` when nothing
   ASCII is left. `Content-Disposition` is exposed through CORS so the SPA can name the download.
-- Each row has the original amount, currency, snapshotted rate and base amount(s); expenses also
-  carry paid and outstanding amounts with the outstanding basis.
+- Each row has the original amount, currency, snapshotted rate and base amount(s).
+- **The expenses export lists payments only (decided 2026-11-23)**: one row per payment (paid
+  date, expense details, payment method, amount at the payment's own rate snapshot), so the base
+  column adds up to the dashboard's paid total. Expenses with nothing paid, and payments of
+  soft-deleted expenses, are not exported. No estimate, outstanding, status or due date columns.
 - Formula injection: a cell starting with `=`, `+`, `-`, `@`, tab or carriage return is prefixed
   with `'`. Amounts are never negative, so numbers are not affected.
 

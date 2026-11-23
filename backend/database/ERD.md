@@ -14,6 +14,14 @@ erDiagram
     categories ||--o{ revenues : "classifies (same wedding)"
     categories ||--o{ expenses : "classifies (same wedding)"
     expenses ||--o{ expense_payments : "paid by (same currency)"
+    weddings ||--o{ payers : "who pays (Settings)"
+    payers ||--o{ expense_payments : "made by"
+
+    payers {
+        bigint id PK
+        bigint wedding_id FK "RESTRICT, deleted by DeleteWedding"
+        varchar name "100, unique per wedding"
+    }
 
     users {
         bigint id PK
@@ -108,6 +116,7 @@ erDiagram
         decimal base_amount "20,2 snapshot"
         date paid_date "cash-flow chart"
         varchar payment_method "cash|bank_transfer|other, nullable"
+        bigint payer_id FK "nullable, RESTRICT, same wedding checked in ManageExpensePayment"
         varchar receipt_path "nullable, private disk"
         varchar receipt_original_name "nullable"
         varchar receipt_mime_type "nullable"

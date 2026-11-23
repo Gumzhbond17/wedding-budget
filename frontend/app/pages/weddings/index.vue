@@ -6,7 +6,7 @@ definePageMeta({ layout: 'app', middleware: 'auth' })
 const { t, d } = useI18n()
 const weddings = useWeddingsStore()
 const { format } = useCurrency()
-const toast = useToast()
+const alert = useAlert()
 
 useHead({ title: () => t('weddings.title') })
 
@@ -26,8 +26,7 @@ onMounted(async () => {
 })
 
 async function onCreated(wedding: Wedding): Promise<void> {
-  toast.add({ title: t('weddings.created'), color: 'success', icon: 'i-lucide-check' })
-  await navigateTo(`/weddings/${wedding.id}`)
+  await Promise.all([alert.success(t('weddings.created')), navigateTo(`/weddings/${wedding.id}`)])
 }
 
 function weddingDate(wedding: Wedding): string {

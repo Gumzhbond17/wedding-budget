@@ -4,7 +4,8 @@ import type { Expense, PaginatedResponse } from '~/types/api'
 
 /**
  * Expense list: filters and page in the URL, a table from tablet width, cards on phones.
- * Payments are managed on each expense's page.
+ * It reports money actually paid only (no estimate, outstanding or due date); the date
+ * filter is on the payment date. Payments are managed on each expense's page.
  */
 definePageMeta({
   layout: 'app',
@@ -15,14 +16,14 @@ definePageMeta({
 const { t, d } = useI18n()
 const categoryName = useCategoryName()
 const api = useApi()
-const toast = useToast()
+const alert = useAlert()
 const { weddingId } = useCurrentWedding()
 const lookups = useWeddingLookups(weddingId)
 
 useHead({ title: () => t('expenses.title') })
 
 const STATUSES = ['planned', 'booked', 'partially_paid', 'paid', 'cancelled'] as const
-const list = useListQuery({ defaultSort: '-created_at', sortable: ['base_estimated_amount', 'base_actual_amount', 'due_date', 'created_at'], statuses: STATUSES })
+const list = useListQuery({ defaultSort: '-created_at', sortable: ['base_paid_amount', 'last_paid_date', 'created_at'], statuses: STATUSES })
 
 const expenses = ref<Expense[]>([])
 const total = ref(0)
@@ -47,15 +48,32 @@ async function load(): Promise<void> {
 watch([weddingId, list.apiQuery], load, { immediate: true, deep: true })
 
 onMounted(() => {
-  Promise.all([lookups.loadCategories(), lookups.loadRates()]).catch(() => {
+  Promise.all([lookups.loadCategories(), lookups.loadRates(), lookups.loadPayers()]).catch(() => {
     // Toasted by useApi.
   })
 })
 
 const expenseCategories = computed(() => lookups.categoriesOf('expense'))
 
-function dueDate(expense: Expense): string {
-  return expense.due_date ? d(dateForDisplay(expense.due_date), 'short') : '—'
+function paidDate(expense: Expense): string {
+  return expense.last_paid_date ? d(dateForDisplay(expense.last_paid_date), 'short') : '—'
+}
+
+/** Everyone who paid towards the expense (usually one payer), in payment order. */
+function paidBy(expense: Expense): string {
+  const names = [...new Set((expense.payments ?? []).map(payment => payment.payer?.name).filter(Boolean))]
+
+  return names.length ? names.join(', ') : '—'
+}
+
+// Payer filter: by id, from the payer list in Settings.
+const payerFilterItems = computed(() => [
+  { value: NO_PAYER, label: t('payers.all') },
+  ...lookups.payers.value.map(payer => ({ value: String(payer.id), label: payer.name }))
+])
+
+function onPayerFilter(value: string): void {
+  list.setFilter('payer_id', value === NO_PAYER ? undefined : value)
 }
 
 function detailLink(expense: Expense): string {
@@ -67,60 +85,41 @@ const end = (label: string) => () => h('span', { class: 'block text-end' }, labe
 const columns = computed<TableColumn<Expense>[]>(() => [
   { accessorKey: 'description', header: t('expenses.fields.description') },
   { id: 'category', header: t('fields.category') },
-  { accessorKey: 'status', header: t('fields.status') },
-  { id: 'due', header: t('expenses.fields.dueDate') },
-  { id: 'estimated', header: end(t('expenses.fields.estimated')) },
-  { id: 'actual', header: end(t('expenses.fields.actual')) },
-  { id: 'paid', header: end(t('expenses.fields.paid')) },
-  { id: 'outstanding', header: end(t('expenses.fields.outstanding')) },
+  { id: 'paidDate', header: t('payments.fields.paidDate') },
+  { id: 'paidBy', header: t('payments.fields.payer') },
+  { id: 'paid', header: end(t('expenses.fields.amountPaid')) },
+  { id: 'receipt', header: t('receipts.column') },
   { id: 'actions', header: () => h('span', { class: 'sr-only' }, t('common.actions')) }
 ])
 
 // Dialogs
 const formOpen = ref(false)
 const editing = ref<Expense | null>(null)
-const deleteOpen = ref(false)
-const deleting = ref<Expense | null>(null)
-const deleteBusy = ref(false)
 
 async function openForm(expense: Expense | null): Promise<void> {
   editing.value = expense
   formOpen.value = true
-  await lookups.loadRates().catch(() => {})
+  await Promise.all([lookups.loadRates(), lookups.loadPayers()]).catch(() => {})
 }
 
-function askDelete(expense: Expense): void {
-  deleting.value = expense
-  deleteOpen.value = true
+async function onSaved(): Promise<void> {
+  // Quick entry records the payment with the expense, so the list is where the user goes on.
+  // Payers: the form may have added one.
+  await Promise.all([alert.success(t('expenses.saved')), load(), lookups.loadPayers().catch(() => {})])
 }
 
-async function onSaved(expense: Expense): Promise<void> {
-  toast.add({ title: t('expenses.saved'), color: 'success', icon: 'i-lucide-check' })
+async function askDelete(expense: Expense): Promise<void> {
+  const deleted = await alert.confirmDestructive({
+    title: t('expenses.deleteTitle', { description: expense.description }),
+    text: t('records.deleteDescription'),
+    confirmLabel: t('common.delete'),
+    action: async () => {
+      await api.delete(`/weddings/${weddingId.value}/expenses/${expense.id}`, { expectedStatuses: DIALOG_ERROR_STATUSES })
+    }
+  })
 
-  if (editing.value) {
-    await load()
-  } else {
-    // A new expense usually gets its payments next.
-    await navigateTo(detailLink(expense))
-  }
-}
-
-async function confirmDelete(): Promise<void> {
-  if (!deleting.value) {
-    return
-  }
-
-  deleteBusy.value = true
-
-  try {
-    await api.delete(`/weddings/${weddingId.value}/expenses/${deleting.value.id}`)
-    deleteOpen.value = false
-    toast.add({ title: t('expenses.deleted'), color: 'success', icon: 'i-lucide-check' })
-    await load()
-  } catch {
-    // Toasted by useApi.
-  } finally {
-    deleteBusy.value = false
+  if (deleted) {
+    await Promise.all([alert.success(t('expenses.deleted')), load()])
   }
 }
 </script>
@@ -138,11 +137,20 @@ async function confirmDelete(): Promise<void> {
       />
     </div>
 
+    <USelect
+      :model-value="list.filters.value.payer_id ?? NO_PAYER"
+      :items="payerFilterItems"
+      :aria-label="$t('payers.filter')"
+      icon="i-lucide-user"
+      class="w-full md:max-w-sm"
+      @update:model-value="onPayerFilter(String($event))"
+    />
+
     <RecordFilters
       :filters="list.filters.value"
       :categories="expenseCategories"
       :statuses="STATUSES"
-      :date-label="$t('expenses.fields.dueDate')"
+      :date-label="$t('payments.fields.paidDate')"
       :has-filters="list.hasFilters.value"
       @change="list.setFilter"
       @clear="list.clearFilters"
@@ -183,36 +191,11 @@ async function confirmDelete(): Promise<void> {
         <template #category-cell="{ row }">
           {{ categoryName(row.original.category?.name) }}
         </template>
-        <template #status-cell="{ row }">
-          <div class="flex flex-wrap gap-1">
-            <StatusBadge :status="row.original.status" />
-            <UBadge
-              v-if="row.original.is_overpaid"
-              :label="$t('expenses.overpaid')"
-              color="warning"
-              variant="solid"
-              icon="i-lucide-triangle-alert"
-            />
-          </div>
+        <template #paidDate-cell="{ row }">
+          {{ paidDate(row.original) }}
         </template>
-        <template #due-cell="{ row }">
-          {{ dueDate(row.original) }}
-        </template>
-        <template #estimated-cell="{ row }">
-          <div class="text-end">
-            <MoneyDisplay
-              :money="row.original.estimated_amount"
-              :base="row.original.base_estimated_amount"
-            />
-          </div>
-        </template>
-        <template #actual-cell="{ row }">
-          <div class="text-end">
-            <MoneyDisplay
-              :money="row.original.actual_amount"
-              :base="row.original.base_actual_amount"
-            />
-          </div>
+        <template #paidBy-cell="{ row }">
+          {{ paidBy(row.original) }}
         </template>
         <template #paid-cell="{ row }">
           <div class="text-end">
@@ -222,10 +205,13 @@ async function confirmDelete(): Promise<void> {
             />
           </div>
         </template>
-        <template #outstanding-cell="{ row }">
-          <div class="text-end">
-            <OutstandingAmount :outstanding="row.original.outstanding_amount" />
-          </div>
+        <template #receipt-cell="{ row }">
+          <ExpenseReceiptCell
+            :wedding-id="weddingId"
+            :expense="row.original"
+            :detail-link="detailLink(row.original)"
+            @changed="load"
+          />
         </template>
         <template #actions-cell="{ row }">
           <div class="flex justify-end gap-1">
@@ -267,63 +253,44 @@ async function confirmDelete(): Promise<void> {
                   </template>
                 </p>
               </div>
-              <div class="flex shrink-0 flex-col items-end gap-1">
-                <StatusBadge :status="expense.status" />
-                <UBadge
-                  v-if="expense.is_overpaid"
-                  :label="$t('expenses.overpaid')"
-                  color="warning"
-                  variant="solid"
-                  icon="i-lucide-triangle-alert"
-                />
-              </div>
             </div>
 
             <dl class="grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
-              <!-- Same rule as the outstanding label: the invoice once known, else the estimate. -->
-              <div v-if="expense.actual_amount && expense.base_actual_amount">
-                <dt class="text-xs text-muted">
-                  {{ $t('expenses.fields.actual') }}
-                </dt>
-                <dd>
-                  <MoneyDisplay
-                    :money="expense.actual_amount"
-                    :base="expense.base_actual_amount"
-                  />
-                </dd>
-              </div>
-              <div v-else>
-                <dt class="text-xs text-muted">
-                  {{ $t('expenses.fields.estimated') }}
-                </dt>
-                <dd>
-                  <MoneyDisplay
-                    :money="expense.estimated_amount"
-                    :base="expense.base_estimated_amount"
-                  />
-                </dd>
-              </div>
-              <div class="text-end">
-                <dt class="text-xs text-muted">
-                  {{ $t('expenses.fields.outstanding') }}
-                </dt>
-                <dd>
-                  <OutstandingAmount :outstanding="expense.outstanding_amount" />
-                </dd>
-              </div>
               <div>
                 <dt class="text-xs text-muted">
-                  {{ $t('expenses.fields.paid') }}
+                  {{ $t('expenses.fields.amountPaid') }}
                 </dt>
                 <dd>
-                  <MoneyDisplay :money="expense.paid_amount" />
+                  <MoneyDisplay
+                    :money="expense.paid_amount"
+                    :base="expense.base_paid_amount"
+                  />
                 </dd>
               </div>
               <div class="text-end">
                 <dt class="text-xs text-muted">
-                  {{ $t('expenses.fields.dueDate') }}
+                  {{ $t('payments.fields.paidDate') }}
                 </dt>
-                <dd>{{ dueDate(expense) }}</dd>
+                <dd>{{ paidDate(expense) }}</dd>
+              </div>
+              <div class="col-span-2">
+                <dt class="text-xs text-muted">
+                  {{ $t('payments.fields.payer') }}
+                </dt>
+                <dd>{{ paidBy(expense) }}</dd>
+              </div>
+              <div class="col-span-2">
+                <dt class="text-xs text-muted">
+                  {{ $t('receipts.column') }}
+                </dt>
+                <dd>
+                  <ExpenseReceiptCell
+                    :wedding-id="weddingId"
+                    :expense="expense"
+                    :detail-link="detailLink(expense)"
+                    @changed="load"
+                  />
+                </dd>
               </div>
             </dl>
 
@@ -373,17 +340,9 @@ async function confirmDelete(): Promise<void> {
       :wedding-id="weddingId"
       :categories="expenseCategories"
       :rates="lookups.rates.value"
+      :payers="lookups.payers.value"
       :expense="editing"
       @saved="onSaved"
-    />
-
-    <ConfirmModal
-      v-model:open="deleteOpen"
-      :title="$t('expenses.deleteTitle', { description: deleting?.description ?? '' })"
-      :description="$t('records.deleteDescription')"
-      :confirm-label="$t('common.delete')"
-      :loading="deleteBusy"
-      @confirm="confirmDelete"
     />
   </div>
 </template>

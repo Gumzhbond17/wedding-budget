@@ -49,6 +49,8 @@ class ExpenseResource extends JsonResource
             'is_overpaid' => $this->is_overpaid,
             'status' => $this->status,
             'due_date' => $this->due_date?->toDateString(),
+            // Latest payment date; only on the list, where ListExpenses selects it.
+            'last_paid_date' => $this->whenHas('last_paid_date', fn (?string $date): ?string => $date === null ? null : substr($date, 0, 10)),
             'notes' => $this->notes,
             'payments' => ExpensePaymentResource::collection($this->whenLoaded('payments')),
             'created_at' => $this->created_at?->toIso8601String(),

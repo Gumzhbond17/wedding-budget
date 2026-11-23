@@ -4,7 +4,7 @@ import { Doughnut } from 'vue-chartjs'
 import type { Dashboard } from '~/types/api'
 
 /**
- * Committed expenses per category (doughnut), largest first as the API sends them. The eight
+ * Paid expenses per category (doughnut), largest first as the API sends them. The eight
  * largest take the categorical colours in fixed order and the rest share one neutral grey:
  * grouping them into one "Other" slice would need adding amounts here, which the dashboard
  * never does. The list beside the chart names every slice with its amount and share, so
@@ -24,7 +24,7 @@ const colors = computed(() => props.slices.map((_slice, index) => palette.value.
 const data = computed<ChartData<'doughnut'>>(() => ({
   labels: props.slices.map(slice => categoryName(slice.name)),
   datasets: [{
-    data: props.slices.map(slice => chartValue(slice.committed.amount)),
+    data: props.slices.map(slice => chartValue(slice.paid.amount)),
     backgroundColor: colors.value,
     // A 2px surface-coloured gap between slices.
     borderColor: palette.value.surface,
@@ -44,7 +44,7 @@ const options = computed<ChartOptions<'doughnut'>>(() => ({
         label: (item: TooltipItem<'doughnut'>) => {
           const slice = props.slices[item.dataIndex]!
 
-          return `${format(slice.committed)} · ${t('dashboard.breakdown.share', { percent: slice.share_percent })}`
+          return `${format(slice.paid)} · ${t('dashboard.breakdown.share', { percent: slice.share_percent })}`
         }
       }
     }
@@ -92,7 +92,7 @@ const options = computed<ChartOptions<'doughnut'>>(() => ({
           />
           <span class="min-w-0 flex-1 truncate text-highlighted">{{ categoryName(slice.name) }}</span>
           <span class="tabular-nums text-muted">{{ $t('dashboard.breakdown.share', { percent: slice.share_percent }) }}</span>
-          <span class="tabular-nums font-medium text-highlighted">{{ format(slice.committed) }}</span>
+          <span class="tabular-nums font-medium text-highlighted">{{ format(slice.paid) }}</span>
         </li>
       </ul>
     </div>

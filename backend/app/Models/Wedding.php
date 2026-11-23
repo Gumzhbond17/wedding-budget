@@ -66,6 +66,14 @@ class Wedding extends Model
     }
 
     /**
+     * @return HasMany<Payer, $this>
+     */
+    public function payers(): HasMany
+    {
+        return $this->hasMany(Payer::class)->chaperone();
+    }
+
+    /**
      * @return HasMany<ExchangeRate, $this>
      */
     public function exchangeRates(): HasMany

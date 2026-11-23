@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import * as z from 'zod'
 import type { FormSubmitEvent } from '@nuxt/ui'
-import type { Expense, ExpensePayment, ExchangeRate, PaymentMethod, ResourceResponse } from '~/types/api'
+import type { Expense, ExpensePayment, ExchangeRate, Payer, PaymentMethod, ResourceResponse } from '~/types/api'
 
 /**
  * Record or correct a payment. Payments are always in the expense currency (shown, not
@@ -12,6 +12,8 @@ const props = defineProps<{
   weddingId: number
   expense: Expense
   rates: ExchangeRate[]
+  /** The wedding's payer list (Settings). */
+  payers: Payer[]
   payment: ExpensePayment | null
 }>()
 
@@ -29,10 +31,13 @@ interface PaymentFormState {
   amount: string
   paid_date: string
   payment_method: PaymentMethod | typeof NONE
+  /** Who handed over the money (a name). */
+  /** Payer id as a string, or NO_PAYER. */
+  payer_id: string
   notes: string
 }
 
-const state = reactive<PaymentFormState>({ amount: '', paid_date: '', payment_method: NONE, notes: '' })
+const state = reactive<PaymentFormState>({ amount: '', paid_date: '', payment_method: NONE, payer_id: NO_PAYER, notes: '' })
 const today = computed(() => todayInAppTimezone())
 
 const schema = computed(() => z.object({
@@ -43,6 +48,7 @@ const schema = computed(() => z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/, t('validation.required'))
     .refine(value => value <= today.value, t('payments.form.notInFuture')),
   payment_method: z.string(),
+  payer_id: z.string(),
   notes: z.string().max(5000, t('validation.max', { max: 5000 }))
 }))
 
@@ -63,8 +69,14 @@ watch(open, (isOpen) => {
 
   const payment = props.payment
   Object.assign(state, payment
-    ? { amount: payment.amount.amount, paid_date: payment.paid_date, payment_method: payment.payment_method ?? NONE, notes: payment.notes ?? '' }
-    : { amount: '', paid_date: today.value, payment_method: NONE, notes: '' })
+    ? {
+        amount: payment.amount.amount,
+        paid_date: payment.paid_date,
+        payment_method: payment.payment_method ?? NONE,
+        payer_id: payment.payer_id ? String(payment.payer_id) : NO_PAYER,
+        notes: payment.notes ?? ''
+      }
+    : { amount: '', paid_date: today.value, payment_method: NONE, payer_id: NO_PAYER, notes: '' })
 })
 
 const snapshot = computed(() => (props.payment && props.payment.paid_date === state.paid_date ? props.payment.exchange_rate : null))
@@ -75,6 +87,7 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
     amount: event.data.amount,
     paid_date: event.data.paid_date,
     payment_method: event.data.payment_method === NONE ? null : event.data.payment_method,
+    payer_id: event.data.payer_id === NO_PAYER ? null : Number(event.data.payer_id),
     notes: event.data.notes || null
   }
   const url = `/weddings/${props.weddingId}/expenses/${props.expense.id}/payments`
@@ -156,6 +169,17 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
             v-model="state.payment_method"
             :items="methodItems"
             class="w-full"
+          />
+        </UFormField>
+
+        <UFormField
+          :label="$t('payments.fields.payer')"
+          name="payer_id"
+        >
+          <PayerSelect
+            v-model="state.payer_id"
+            :wedding-id="weddingId"
+            :payers="payers"
           />
         </UFormField>
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type PhotoSwipe from 'photoswipe'
 import type { ExpensePayment, ResourceResponse } from '~/types/api'
 
 /**
@@ -6,37 +7,34 @@ import type { ExpensePayment, ResourceResponse } from '~/types/api'
  *
  * Files are checked here first (type, 5 MB) so a wrong file fails at once instead of after
  * the upload; the API checks again by content. The file is fetched through a short-lived
- * signed URL: images open in a new tab, PDFs download (the API sends them as attachments,
- * never rendered on its origin).
+ * signed URL: images open in a lightbox on this page, PDFs download (the API sends them as
+ * attachments, never rendered on its origin).
  */
 const props = defineProps<{
   weddingId: number
   expenseId: number
   payment: ExpensePayment
+  /** Table rows: the file limits move into the attach button's tooltip. */
+  compact?: boolean
 }>()
 
 const emit = defineEmits<{ changed: [] }>()
 
-/** Mirrors StoreReceiptRequest on the API. */
-const MAX_BYTES = 5 * 1024 * 1024
-const TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
+const TYPES = RECEIPT_TYPES
 
 const { t } = useI18n()
 const api = useApi()
-const toast = useToast()
+const alert = useAlert()
 
 const input = useTemplateRef('input')
 const progress = ref<number | null>(null)
 const error = ref<string | null>(null)
-const removeOpen = ref(false)
-const removing = ref(false)
+const opening = ref(false)
+let lightbox: PhotoSwipe | null = null
 
-const url = computed(() => `/weddings/${props.weddingId}/expenses/${props.expenseId}/payments/${props.payment.id}/receipt`)
+const url = computed(() => receiptUrl(props.weddingId, props.expenseId, props.payment.id))
 const isPdf = computed(() => props.payment.receipt?.mime_type === 'application/pdf')
-
-function formatSize(bytes: number): string {
-  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
-}
+const formatSize = formatFileSize
 
 function choose(): void {
   error.value = null
@@ -53,14 +51,10 @@ async function onFile(event: Event): Promise<void> {
     return
   }
 
-  if (!TYPES.includes(file.type)) {
-    error.value = t('receipts.wrongType')
+  const problem = receiptFileProblem(file)
 
-    return
-  }
-
-  if (file.size > MAX_BYTES) {
-    error.value = t('receipts.tooBig', { size: formatSize(file.size) })
+  if (problem) {
+    error.value = t(problem.key, problem)
 
     return
   }
@@ -73,8 +67,8 @@ async function onFile(event: Event): Promise<void> {
     await api.upload<ResourceResponse<ExpensePayment>>(url.value, body, (fraction) => {
       progress.value = Math.round(fraction * 100)
     })
-    toast.add({ title: t('receipts.uploaded'), color: 'success', icon: 'i-lucide-check' })
     emit('changed')
+    await alert.success(t('receipts.uploaded'))
   } catch (caught) {
     if (caught instanceof ApiValidationError) {
       error.value = caught.errors.receipt?.[0] ?? caught.message
@@ -84,41 +78,91 @@ async function onFile(event: Event): Promise<void> {
   }
 }
 
+/** Loads the image so PhotoSwipe gets its real size (it needs width and height up front). */
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = () => reject(new Error('Receipt image failed to load'))
+    image.src = src
+  })
+}
+
 async function openReceipt(): Promise<void> {
-  // Opened before the request, while the click still counts as a user gesture; a window
-  // opened after an await would be blocked as a pop-up.
-  const tab = isPdf.value ? null : window.open('', '_blank')
+  opening.value = true
 
   try {
     const { data } = await api.get<ResourceResponse<{ url: string, expires_at: string }>>(url.value)
 
-    if (tab) {
-      tab.opener = null
-      tab.location.href = data.url
-    } else {
+    if (isPdf.value) {
       // Attachment response: the browser downloads it and stays on this page.
       const link = document.createElement('a')
       link.href = data.url
       link.rel = 'noopener'
       link.click()
+
+      return
     }
-  } catch {
-    tab?.close()
+
+    await showInLightbox(data.url)
+  } catch (caught) {
+    // API errors are toasted by useApi; only an image that fails to load is reported here.
+    if (!(caught instanceof ApiError)) {
+      error.value = t('receipts.loadFailed')
+    }
+  } finally {
+    opening.value = false
   }
 }
 
-async function remove(): Promise<void> {
-  removing.value = true
+/**
+ * Shows the image in a PhotoSwipe lightbox on this page (pinch / wheel zoom, Esc to close).
+ * PhotoSwipe and its CSS are loaded on first use only. The signed URL lives 2 minutes, but
+ * the image is fully loaded before the lightbox opens, so expiry does not matter after that.
+ */
+async function showInLightbox(src: string): Promise<void> {
+  const [{ default: PhotoSwipe }, image] = await Promise.all([
+    import('photoswipe'),
+    loadImage(src),
+    import('photoswipe/style.css')
+  ])
 
-  try {
-    await api.delete(url.value)
-    removeOpen.value = false
-    toast.add({ title: t('receipts.removed'), color: 'success', icon: 'i-lucide-check' })
+  lightbox?.destroy()
+  lightbox = new PhotoSwipe({
+    dataSource: [{
+      src,
+      width: image.naturalWidth,
+      height: image.naturalHeight,
+      // Set as an attribute by PhotoSwipe, never as HTML.
+      alt: props.payment.receipt?.original_name ?? ''
+    }],
+    showHideAnimationType: 'fade',
+    bgOpacity: 0.9,
+    closeTitle: t('receipts.lightbox.close'),
+    zoomTitle: t('receipts.lightbox.zoom'),
+    errorMsg: t('receipts.loadFailed')
+  })
+  lightbox.on('destroy', () => {
+    lightbox = null
+  })
+  lightbox.init()
+}
+
+onBeforeUnmount(() => lightbox?.destroy())
+
+async function askRemove(): Promise<void> {
+  const removed = await alert.confirmDestructive({
+    title: t('receipts.removeTitle'),
+    text: props.payment.receipt?.original_name,
+    confirmLabel: t('receipts.remove'),
+    action: async () => {
+      await api.delete(url.value, { expectedStatuses: DIALOG_ERROR_STATUSES })
+    }
+  })
+
+  if (removed) {
     emit('changed')
-  } catch {
-    // Toasted by useApi.
-  } finally {
-    removing.value = false
+    await alert.success(t('receipts.removed'))
   }
 }
 </script>
@@ -153,11 +197,12 @@ async function remove(): Promise<void> {
       class="flex flex-wrap items-center gap-1"
     >
       <UButton
-        :icon="isPdf ? 'i-lucide-download' : 'i-lucide-external-link'"
+        :icon="isPdf ? 'i-lucide-download' : 'i-lucide-image'"
         :label="isPdf ? $t('receipts.download') : $t('receipts.open')"
         color="neutral"
         variant="soft"
         size="xs"
+        :loading="opening"
         :title="`${payment.receipt.original_name} · ${formatSize(payment.receipt.size)}`"
         @click="openReceipt"
       />
@@ -175,7 +220,7 @@ async function remove(): Promise<void> {
         variant="ghost"
         size="xs"
         :aria-label="$t('receipts.remove')"
-        @click="removeOpen = true"
+        @click="askRemove"
       />
     </div>
 
@@ -186,9 +231,13 @@ async function remove(): Promise<void> {
         color="neutral"
         variant="ghost"
         size="xs"
+        :title="compact ? $t('receipts.limits') : undefined"
         @click="choose"
       />
-      <p class="text-xs text-muted">
+      <p
+        v-if="!compact"
+        class="text-xs text-muted"
+      >
         {{ $t('receipts.limits') }}
       </p>
     </div>
@@ -200,14 +249,5 @@ async function remove(): Promise<void> {
     >
       {{ error }}
     </p>
-
-    <ConfirmModal
-      v-model:open="removeOpen"
-      :title="$t('receipts.removeTitle')"
-      :description="payment.receipt?.original_name"
-      :confirm-label="$t('receipts.remove')"
-      :loading="removing"
-      @confirm="remove"
-    />
   </div>
 </template>

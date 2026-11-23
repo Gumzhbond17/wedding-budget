@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Expenses\ManageExpensePayment;
 use App\Enums\BudgetHealth;
 use App\Enums\Currency;
 use App\Models\Category;
@@ -123,14 +124,15 @@ it('compares each expense category with its plan', function () {
     ]);
 });
 
-it('breaks committed expenses down by category, largest first', function () {
+it('breaks paid expenses down by category, largest first', function () {
     $dashboard = app(DashboardSummaryService::class)->summarize(dashboardFixture()['wedding']);
 
-    expect(collect($dashboard['expense_breakdown'])->map(fn (array $row) => [$row['name'], $row['committed'], $row['share_percent']])->all())->toBe([
-        ['Venue', '95000000.00', '48.11'],
-        ['Catering', '71920000.00', '36.43'],
-        ['Photography & Video', '19600000.00', '9.93'],
-        ['Attire', '10925000.00', '5.53'],
+    // Paid total 130,000,000 (payments at their own rate, so Attire's paid exceeds its committed).
+    expect(collect($dashboard['expense_breakdown'])->map(fn (array $row) => [$row['name'], $row['paid'], $row['share_percent']])->all())->toBe([
+        ['Venue', '95000000.00', '73.08'],
+        ['Catering', '21900000.00', '16.85'],
+        ['Attire', '12100000.00', '9.31'],
+        ['Photography & Video', '1000000.00', '0.77'],
     ]);
 });
 
@@ -138,7 +140,8 @@ it('orders equal slices by name', function () {
     $wedding = Wedding::factory()->create();
     foreach (['Venue', 'Catering'] as $name) {
         $category = Category::factory()->expense()->for($wedding)->create(['name' => $name]);
-        Expense::factory()->for($wedding)->for($category)->create(['estimated_amount' => '1000000.00']);
+        $expense = Expense::factory()->for($wedding)->for($category)->create(['estimated_amount' => '1000000.00']);
+        app(ManageExpensePayment::class)->create($expense, ['amount' => '1000000.00', 'paid_date' => '2026-11-01']);
     }
 
     expect(array_column(app(DashboardSummaryService::class)->summarize($wedding)['expense_breakdown'], 'name'))->toBe(['Catering', 'Venue']);

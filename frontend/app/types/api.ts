@@ -99,6 +99,16 @@ export interface Revenue {
 /** App\Enums\GuestGroup; the ordered list is GUEST_GROUPS in utils/guestGroups.ts. */
 export type GuestGroup = 'groom_family' | 'bride_family' | 'relatives' | 'friends' | 'colleagues' | 'neighbors' | 'other'
 
+/** Who pays expenses (Settings), referenced by payments by id. Not a user account. */
+export interface Payer {
+  id: number
+  name: string
+  /** On the list only: payments made by this payer (in use: cannot be deleted). */
+  payments_count?: number
+  created_at: IsoDateTime | null
+  updated_at: IsoDateTime | null
+}
+
 /** Invitation card money from one guest; amount is always in the wedding's base currency. */
 export interface GiftEnvelope {
   id: number
@@ -132,6 +142,9 @@ export interface ExpensePayment {
   base_amount: Money
   paid_date: IsoDate
   payment_method: PaymentMethod | null
+  payer_id: number | null
+  /** Absent on receipt responses, which do not load it. */
+  payer?: { id: number, name: string } | null
   notes: string | null
   receipt: Receipt | null
   created_at: IsoDateTime | null
@@ -159,6 +172,8 @@ export interface Expense {
   notes: string | null
   /** Present on GET /expenses/{id} only. */
   payments?: ExpensePayment[]
+  /** Latest payment date; sent on the list only. */
+  last_paid_date?: IsoDate | null
   created_at: IsoDateTime | null
   updated_at: IsoDateTime | null
 }
@@ -206,7 +221,7 @@ export interface Dashboard {
   expense_breakdown: Array<{
     category_id: number
     name: string
-    committed: Money
+    paid: Money
     share_percent: DecimalString
   }>
   /** Expense categories with committed spending but no planned budget (no health). */
@@ -268,4 +283,31 @@ export interface PaginatedResponse<T> {
 export interface ValidationErrorBody {
   message: string
   errors: Record<string, string[]>
+}
+
+/** One line of a report breakdown, in the base currency. */
+export interface ReportRow {
+  amount: Money
+  /** Records (revenues, envelopes or payments) in the line. */
+  count: number
+  /** Share of the section total, 2 decimals. */
+  share_percent: DecimalString
+}
+
+/** GET /weddings/{id}/report: actual money only (received revenue, paid expenses). */
+export interface Report {
+  period: { from: IsoDate | null, to: IsoDate | null }
+  base_currency: CurrencyCode
+  totals: {
+    /** Gift envelopes included. */
+    revenue_received: Money
+    gift_envelopes: Money
+    expenses_paid: Money
+    net: Money
+  }
+  revenue_by_category: Array<ReportRow & { id: number, name: string }>
+  gift_envelopes_by_group: Array<ReportRow & { group: GuestGroup }>
+  expenses_by_category: Array<ReportRow & { id: number, name: string }>
+  /** id and name null: payments without a payer. Grouped by id, so a rename keeps one line. */
+  expenses_by_payer: Array<ReportRow & { id: number | null, name: string | null }>
 }

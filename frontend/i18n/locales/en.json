@@ -13,7 +13,8 @@
     "edit": "Edit",
     "editItem": "Edit {name}",
     "retry": "Try again",
-    "save": "Save"
+    "save": "Save",
+    "error": "Something went wrong. Please try again."
   },
   "nav": {
     "account": "Account",
@@ -25,7 +26,8 @@
     "logout": "Log out",
     "revenues": "Revenue",
     "selectWedding": "Select a wedding",
-    "settings": "Settings"
+    "settings": "Settings",
+    "report": "Report"
   },
   "fields": {
     "amount": "Amount",
@@ -141,26 +143,17 @@
     "saved": "Expense saved",
     "deleted": "Expense deleted",
     "deleteTitle": "Delete \"{description}\"?",
-    "overpaid": "Overpaid",
-    "outstandingEstimated": "estimated",
-    "noInvoice": "No invoice yet",
     "payments": "Payments",
     "fields": {
       "description": "Description",
       "vendor": "Vendor",
-      "estimated": "Estimated",
-      "actual": "Actual",
-      "paid": "Paid",
-      "outstanding": "Outstanding",
-      "dueDate": "Due date"
+      "amountPaid": "Amount paid"
     },
     "form": {
       "createTitle": "New expense",
       "editTitle": "Edit expense",
-      "actualHelp": "The invoiced amount, once you know it. Same currency as the estimate.",
       "currencyLocked": "The currency cannot change once payments are recorded.",
-      "statusHelp": "Partially paid and paid follow from the payments.",
-      "statusDerived": "Now {status}, from the payments. Choose a status only to change it, e.g. Cancelled."
+      "severalPayments": "This expense has several payments. Edit their dates on the expense page."
     }
   },
   "payments": {
@@ -173,7 +166,8 @@
     "delete": "Delete payment of {date}",
     "deleteTitle": "Delete this payment?",
     "fields": {
-      "paidDate": "Paid on"
+      "paidDate": "Paid on",
+      "payer": "Paid by"
     },
     "form": {
       "createTitle": "New payment",
@@ -195,7 +189,17 @@
     "removeTitle": "Remove this receipt?",
     "removed": "Receipt removed",
     "wrongType": "Use a JPG, PNG, WebP or PDF file.",
-    "tooBig": "This file is {size}; receipts can be up to 5 MB."
+    "tooBig": "This file is {size}; receipts can be up to 5 MB.",
+    "loadFailed": "The receipt image could not be loaded. Try again.",
+    "lightbox": {
+      "close": "Close",
+      "zoom": "Zoom"
+    },
+    "column": "Proof of payment",
+    "perPayment": "{attached}/{count} receipts",
+    "replaceHint": "Attached: {name}. Choose a file to replace it.",
+    "drop": "Choose or drop a receipt",
+    "uploadAfterSaveFailed": "Expense saved, but the receipt was not uploaded. Attach it from the list."
   },
   "auth": {
     "fields": {
@@ -272,44 +276,13 @@
     "failed": "The dashboard could not be loaded",
     "summaryLabel": "Summary",
     "cards": {
-      "budgetTarget": "Budget target",
-      "plannedInCategories": "Planned in categories",
       "revenue": "Revenue",
       "expenses": "Expenses",
-      "expensesHelp": "Cancelled expenses count only what was paid on them.",
-      "remainingBudget": "Remaining budget",
-      "remainingBudgetHelp": "Budget target minus actual expenses.",
-      "overTarget": "Over the budget target",
+      "revenueReceivedHelp": "Money actually received, gift envelopes included. Expected revenue is not counted.",
+      "expensesPaidHelp": "Money actually paid, at the exchange rate of each payment date.",
       "netCash": "Net cash position",
       "netCashHelp": "Money received minus money paid.",
-      "paidMoreThanReceived": "More paid than received",
-      "fundingGap": "Funding gap (if all pledges arrive)",
-      "fundingGapHelp": "Committed expenses minus all revenue, expected and received.",
-      "securedGap": "Secured gap (money received only)",
-      "securedGapHelp": "Committed expenses minus revenue already received.",
-      "unallocated": "Unallocated budget",
-      "unallocatedHelp": "Budget target not yet planned in an expense category.",
-      "overAllocated": "Category budgets add up to more than the budget target.",
-      "setCategoryBudgets": "Set category budgets"
-    },
-    "gap": {
-      "needed": "Still needed",
-      "surplus": "Surplus",
-      "balanced": "Fully covered"
-    },
-    "health": {
-      "green": "On track",
-      "amber": "Close to budget",
-      "red": "Over budget",
-      "none": "No budget set"
-    },
-    "budget": {
-      "title": "Budget vs actual per category",
-      "planned": "Planned",
-      "committed": "Committed",
-      "committedByHealth": "Committed (actual, else estimate), coloured by health",
-      "used": "{percent}% used",
-      "empty": "Set category budgets or add expenses to compare them here."
+      "paidMoreThanReceived": "More paid than received"
     },
     "breakdown": {
       "title": "Expenses by category",
@@ -324,27 +297,9 @@
       "cumulative": "Cash position",
       "empty": "No money received or paid yet."
     },
-    "upcoming": {
-      "title": "Upcoming payments",
-      "window": "Due in the 30 days from {date} (Lao time)",
-      "due": "Due {date}",
-      "empty": "Nothing due in the next 30 days."
-    },
-    "overBudget": {
-      "title": "Over-budget categories",
-      "amounts": "{committed} of {planned}",
-      "empty": "No category is over its budget."
-    },
-    "unplanned": {
-      "title": "Unplanned spending",
-      "description": "Categories with expenses but no planned budget. Set a budget to track them."
-    },
     "perCurrency": {
       "title": "By currency",
       "revenueReceived": "Revenue received",
-      "revenueExpected": "Revenue expected",
-      "expensesEstimated": "Expenses estimated",
-      "expensesActual": "Expenses actual",
       "expensesPaid": "Expenses paid"
     },
     "start": {
@@ -382,7 +337,8 @@
   "settings": {
     "title": "Settings",
     "categories": "Categories",
-    "exchangeRates": "Exchange rates"
+    "exchangeRates": "Exchange rates",
+    "payers": "Payers"
   },
   "categories": {
     "expense": "Expenses",
@@ -476,5 +432,55 @@
     "tooManyRequests": "Too many attempts. Please wait a moment and try again.",
     "server": "Something went wrong on the server. Please try again later.",
     "generic": "The request failed."
+  },
+  "report": {
+    "title": "Revenue & expense report",
+    "print": "Print",
+    "csv": "Export CSV",
+    "dateFrom": "From",
+    "dateTo": "To",
+    "allDates": "All dates",
+    "period": {
+      "all": "All dates",
+      "between": "{from} – {to}",
+      "from": "From {from}",
+      "to": "Until {to}"
+    },
+    "totalsLabel": "Report totals",
+    "revenueReceived": "Revenue received",
+    "expensesPaid": "Expenses paid",
+    "net": "Net",
+    "netHelp": "Revenue received minus expenses paid in the period.",
+    "expensesByCategory": "Expenses by category",
+    "revenueByCategory": "Revenue by category",
+    "envelopesByGroup": "Gift envelopes by guest group",
+    "noExpenses": "No payments in this period.",
+    "noRevenue": "No revenue received in this period.",
+    "noEnvelopes": "No gift envelopes in this period.",
+    "share": "{percent}%",
+    "count": "{count} record | {count} records",
+    "total": "Total",
+    "sharesNote": "Revenue and envelope shares are of all money received (envelopes included); expense shares are of all money paid. Each share is rounded, so a section may add up to 99.99–100.01%.",
+    "expensesByPayer": "Expenses by payer"
+  },
+  "payers": {
+    "none": "Not specified",
+    "all": "All payers",
+    "filter": "Filter by payer",
+    "add": "Add payer",
+    "createTitle": "New payer",
+    "editTitle": "Rename payer",
+    "name": "Name",
+    "namePlaceholder": "e.g. Groom, Bride's mother",
+    "renameHelp": "Every payment and report line follows the new name.",
+    "description": "Who pays the expenses. Payments refer to a payer, so the report adds up per payer even if you rename them later.",
+    "empty": "No payers yet",
+    "emptyDescription": "Add the people who pay, or type a new name while entering an expense.",
+    "saved": "Payer saved",
+    "deleted": "Payer deleted",
+    "deleteTitle": "Delete \"{name}\"?",
+    "deleteDescription": "Only a payer without payments can be deleted.",
+    "inUse": "\"{name}\" still has payments. Choose another payer on them first.",
+    "paymentsCount": "No payments | {count} payment | {count} payments"
   }
 }

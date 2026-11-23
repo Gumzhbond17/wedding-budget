@@ -10,6 +10,7 @@ use App\Models\Expense;
 use App\Models\Wedding;
 use App\Services\CurrencyConversionService;
 use BcMath\Number;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -28,9 +29,17 @@ final class ManageExpense
     public function __construct(
         private readonly CurrencyConversionService $conversion,
         private readonly EnsureCategoryMatches $ensureCategory,
+        private readonly ManageExpensePayment $payments,
     ) {}
 
+    /** Quick-entry fields stored on the expense's payment, not on the expense. */
+    private const array PAYMENT_FIELDS = ['payer_id'];
+
     /**
+     * With a paid_date (quick entry), the expense is recorded as already paid: one payment of
+     * actual_amount on that date (and payer_id, who paid) is created in the same transaction, so
+     * the status derives to paid.
+     *
      * @param  array<string, mixed>  $data  validated input; never exchange_rate, base_* or paid amounts
      *
      * @throws ValidationException
@@ -39,8 +48,11 @@ final class ManageExpense
     public function create(Wedding $wedding, array $data): Expense
     {
         $this->ensureUserSettableStatus($data);
+        $paidDate = Arr::pull($data, 'paid_date');
+        $paymentFields = Arr::only($data, self::PAYMENT_FIELDS);
+        Arr::forget($data, self::PAYMENT_FIELDS);
 
-        return DB::transaction(function () use ($wedding, $data): Expense {
+        return DB::transaction(function () use ($wedding, $data, $paidDate, $paymentFields): Expense {
             $wedding = $this->lockWedding($wedding->getKey());
             $this->ensureCategory->handle($wedding, $data['category_id'] ?? null, CategoryType::Expense);
 
@@ -53,6 +65,10 @@ final class ManageExpense
 
             $this->snapshot($wedding, $expense);
             $expense->save();
+
+            if ($paidDate !== null) {
+                $this->payments->create($expense, ['amount' => $expense->actual_amount, 'paid_date' => $paidDate, ...$paymentFields]);
+            }
 
             return $expense;
         });
@@ -67,8 +83,13 @@ final class ManageExpense
     public function update(Expense $expense, array $data): Expense
     {
         $this->ensureUserSettableStatus($data);
+        $syncPayment = array_key_exists('paid_date', $data);
+        // Payer fields only arrive together with paid_date (the Form Request excludes them otherwise).
+        $paymentFields = Arr::only($data, self::PAYMENT_FIELDS);
+        $paidDate = Arr::pull($data, 'paid_date');
+        Arr::forget($data, self::PAYMENT_FIELDS);
 
-        return DB::transaction(function () use ($expense, $data): Expense {
+        return DB::transaction(function () use ($expense, $data, $syncPayment, $paidDate, $paymentFields): Expense {
             $wedding = $this->lockWedding($expense->wedding_id);
             $expense = Expense::query()->lockForUpdate()->findOrFail($expense->getKey());
             $expense->setRelation('wedding', $wedding);
@@ -87,10 +108,49 @@ final class ManageExpense
             }
 
             $expense->save();
+
+            if ($syncPayment) {
+                $this->syncSinglePayment($expense, $paidDate, $paymentFields);
+            }
+
             $expense->refreshPaymentTotals();
 
             return $expense;
         });
+    }
+
+    /**
+     * Quick-entry edit: keeps the expense's only payment equal to actual_amount on paid_date
+     * (creating it when there is none). Expenses with several payments are managed per payment.
+     *
+     * @param  array{payer_id?: ?int}  $paymentFields  other payment fields sent with the edit
+     *
+     * @throws ValidationException
+     * @throws MissingExchangeRateException
+     */
+    private function syncSinglePayment(Expense $expense, ?string $paidDate, array $paymentFields): void
+    {
+        $payments = $expense->payments()->limit(2)->get();
+
+        if ($payments->count() > 1) {
+            throw ValidationException::withMessages([
+                'paid_date' => __('This expense has several payments; edit them one by one.'),
+            ]);
+        }
+
+        if ($paidDate === null || $expense->actual_amount === null) {
+            throw ValidationException::withMessages([
+                'paid_date' => __('A paid date and an actual amount are required to record the payment.'),
+            ]);
+        }
+
+        $data = ['amount' => $expense->actual_amount, 'paid_date' => $paidDate, ...$paymentFields];
+
+        if ($payments->isEmpty()) {
+            $this->payments->create($expense, $data);
+        } else {
+            $this->payments->update($payments->first(), $data);
+        }
     }
 
     /**

@@ -20,6 +20,7 @@ class UpdateExpensePaymentRequest extends FormRequest
             'currency' => ['sometimes', Rule::enum(Currency::class)],
             'paid_date' => ['sometimes', 'date_format:Y-m-d', 'before_or_equal:today'],
             'payment_method' => ['sometimes', 'nullable', Rule::enum(PaymentMethod::class)],
+            'payer_id' => ['sometimes', 'nullable', 'integer'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:5000'],
         ];
     }

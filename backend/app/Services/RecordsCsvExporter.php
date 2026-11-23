@@ -3,17 +3,19 @@
 namespace App\Services;
 
 use App\Models\Expense;
+use App\Models\ExpensePayment;
 use App\Models\GiftEnvelope;
 use App\Models\Revenue;
 use App\Models\Wedding;
 use Closure;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * CSV exports of a wedding's revenues, expenses and gift envelopes (soft-deleted records excluded).
+ * CSV exports of a wedding's revenues, expense payments and gift envelopes (soft-deleted records excluded).
  *
  * - Streamed in chunks of CHUNK rows, so memory stays flat however many records there are.
  * - UTF-8 with a BOM: without it Excel guesses a legacy code page and Lao text is garbled.
@@ -49,33 +51,70 @@ final class RecordsCsvExporter
         ]);
     }
 
+    /**
+     * Money actually paid only (decided 2026-11-23): one row per payment, at the rate snapshot
+     * of its paid date, so the base column adds up to the dashboard's paid total. Estimates,
+     * outstanding balances, statuses and due dates are not exported. Payments of soft-deleted
+     * expenses are excluded by the through relation.
+     */
     public function expenses(Wedding $wedding): StreamedResponse
     {
         $base = $wedding->base_currency->value;
 
-        return $this->stream($wedding, 'expenses', $wedding->expenses()->with('category'), [
-            'ID', 'Category', 'Description', 'Vendor', 'Status', 'Due date',
-            'Currency', 'Exchange rate', 'Estimated amount', 'Actual amount', 'Paid amount', 'Outstanding amount', 'Outstanding basis',
-            "Base estimated ({$base})", "Base actual ({$base})", "Base paid ({$base})", 'Notes',
-        ], fn (Expense $expense): array => [
-            $expense->id,
-            $expense->category->name,
-            $expense->description,
-            $expense->vendor_name,
-            $expense->status->value,
-            $expense->due_date?->toDateString(),
-            $expense->currency->value,
-            $expense->exchange_rate,
-            $expense->estimated_amount,
-            $expense->actual_amount,
-            $expense->paid_amount,
-            $expense->outstanding_amount,
-            $expense->actual_amount === null ? 'estimated' : 'actual',
-            $expense->base_estimated_amount,
-            $expense->base_actual_amount,
-            $expense->base_paid_amount,
-            $expense->notes,
+        return $this->stream($wedding, 'expenses', $wedding->expensePayments()->with(['expense.category', 'payer']), [
+            'Payment ID', 'Expense ID', 'Paid date', 'Payer ID', 'Payer', 'Category', 'Description', 'Vendor', 'Payment method',
+            'Amount', 'Currency', 'Exchange rate', "Base amount ({$base})", 'Notes', 'Payment notes',
+        ], fn (ExpensePayment $payment): array => [
+            $payment->id,
+            $payment->expense->id,
+            $payment->paid_date->toDateString(),
+            $payment->payer_id,
+            $payment->payer?->name,
+            $payment->expense->category->name,
+            $payment->expense->description,
+            $payment->expense->vendor_name,
+            $payment->payment_method?->value,
+            $payment->amount,
+            $payment->currency->value,
+            $payment->exchange_rate,
+            $payment->base_amount,
+            $payment->expense->notes,
+            $payment->notes,
         ]);
+    }
+
+    /**
+     * The revenue and expense report (FinancialReportService::build()) as one sheet: a Section
+     * column says which breakdown a row belongs to; codes (guest groups) stay
+     * untranslated, like the other exports. Amounts are in the base currency.
+     *
+     * @param  array<string, mixed>  $report
+     */
+    public function report(Wedding $wedding, array $report): StreamedResponse
+    {
+        $base = $wedding->base_currency->value;
+        $period = sprintf('%s – %s', $report['period']['from'] ?? '…', $report['period']['to'] ?? '…');
+        $rows = [
+            ['Section', 'Item', 'Count', "Amount ({$base})", 'Share %'],
+            ['Period', $period, '', '', ''],
+            ['Totals', 'Revenue received', '', $report['totals']['revenue_received'], ''],
+            ['Totals', 'Gift envelopes (included above)', '', $report['totals']['gift_envelopes'], ''],
+            ['Totals', 'Expenses paid', '', $report['totals']['expenses_paid'], ''],
+            ['Totals', 'Net', '', $report['totals']['net'], ''],
+        ];
+
+        foreach ([
+            'Revenue by category' => ['revenue_by_category', 'name'],
+            'Gift envelopes by guest group' => ['gift_envelopes_by_group', 'group'],
+            'Expenses by category' => ['expenses_by_category', 'name'],
+            'Expenses by payer' => ['expenses_by_payer', 'name'],
+        ] as $section => [$key, $label]) {
+            foreach ($report[$key] as $row) {
+                $rows[] = [$section, $row[$label] ?? 'not_specified', $row['count'], $row['amount'], $row['share_percent']];
+            }
+        }
+
+        return $this->streamRows($wedding, 'report', $rows);
     }
 
     /**
@@ -111,24 +150,47 @@ final class RecordsCsvExporter
     }
 
     /**
-     * @param  HasMany<covariant Revenue|Expense|GiftEnvelope, Wedding>  $records
+     * @param  HasMany<covariant Revenue|GiftEnvelope, Wedding>|HasManyThrough<ExpensePayment, Expense, Wedding>  $records
      * @param  list<string>  $header
-     * @param  Closure(Revenue|Expense|GiftEnvelope): list<mixed>  $row
+     * @param  Closure(Revenue|ExpensePayment|GiftEnvelope): list<mixed>  $row
      */
-    private function stream(Wedding $wedding, string $type, HasMany $records, array $header, Closure $row): StreamedResponse
+    private function stream(Wedding $wedding, string $type, HasMany|HasManyThrough $records, array $header, Closure $row): StreamedResponse
     {
-        $suffix = sprintf('-%s-%s.csv', $type, now(DashboardSummaryService::TIMEZONE)->format('Y-m-d'));
-
-        return response()->stream(function () use ($records, $header, $row): void {
-            $output = fopen('php://output', 'wb');
-            fwrite($output, self::BOM);
+        return $this->respond($wedding, $type, function ($output) use ($records, $header, $row): void {
             $this->write($output, $header);
 
             // lazyById pages on the primary key, so rows added during the export cannot shift pages.
             foreach ($records->lazyById(self::CHUNK) as $record) {
                 $this->write($output, $row($record));
             }
+        });
+    }
 
+    /**
+     * Already aggregated rows (a few dozen at most), header first.
+     *
+     * @param  list<list<mixed>>  $rows
+     */
+    private function streamRows(Wedding $wedding, string $type, array $rows): StreamedResponse
+    {
+        return $this->respond($wedding, $type, function ($output) use ($rows): void {
+            foreach ($rows as $row) {
+                $this->write($output, $row);
+            }
+        });
+    }
+
+    /**
+     * @param  Closure(resource): void  $writeRows
+     */
+    private function respond(Wedding $wedding, string $type, Closure $writeRows): StreamedResponse
+    {
+        $suffix = sprintf('-%s-%s.csv', $type, now(DashboardSummaryService::TIMEZONE)->format('Y-m-d'));
+
+        return response()->stream(function () use ($writeRows): void {
+            $output = fopen('php://output', 'wb');
+            fwrite($output, self::BOM);
+            $writeRows($output);
             fclose($output);
         }, 200, [
             'Content-Disposition' => HeaderUtils::makeDisposition(

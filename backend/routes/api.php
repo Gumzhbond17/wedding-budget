@@ -11,7 +11,9 @@ use App\Http\Controllers\Api\V1\ExpensePaymentController;
 use App\Http\Controllers\Api\V1\ExpensePaymentReceiptController;
 use App\Http\Controllers\Api\V1\ExportController;
 use App\Http\Controllers\Api\V1\GiftEnvelopeController;
+use App\Http\Controllers\Api\V1\PayerController;
 use App\Http\Controllers\Api\V1\ReceiptDownloadController;
+use App\Http\Controllers\Api\V1\ReportController;
 use App\Http\Controllers\Api\V1\RevenueController;
 use App\Http\Controllers\Api\V1\WeddingController;
 use Illuminate\Support\Facades\Route;
@@ -47,6 +49,7 @@ Route::prefix('v1')->name('v1.')->group(function () {
         Route::apiResource('weddings', WeddingController::class);
 
         Route::get('weddings/{wedding}/dashboard', DashboardController::class)->name('weddings.dashboard');
+        Route::get('weddings/{wedding}/report', [ReportController::class, 'show'])->name('weddings.report');
 
         // Exports scan every record of a wedding, so they get their own, tighter limit.
         Route::controller(ExportController::class)
@@ -58,9 +61,13 @@ Route::prefix('v1')->name('v1.')->group(function () {
                 Route::get('expenses', 'expenses')->name('expenses');
                 Route::get('gift-envelopes', 'giftEnvelopes')->name('gift-envelopes');
             });
+        Route::get('weddings/{wedding}/exports/report', [ReportController::class, 'export'])
+            ->middleware('throttle:exports')
+            ->name('weddings.exports.report');
 
         Route::scopeBindings()->group(function () {
             Route::apiResource('weddings.categories', CategoryController::class)->except('show');
+            Route::apiResource('weddings.payers', PayerController::class)->except('show');
             Route::apiResource('weddings.exchange-rates', ExchangeRateController::class)
                 ->except('show')
                 ->parameters(['exchange-rates' => 'exchangeRate']);

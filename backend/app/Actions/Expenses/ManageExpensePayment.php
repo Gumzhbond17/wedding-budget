@@ -39,6 +39,7 @@ final class ManageExpensePayment
         return DB::transaction(function () use ($expense, $data): ExpensePayment {
             $expense = $this->lockExpense($expense->getKey());
             $this->ensureExpenseCurrency($expense, $data);
+            $this->ensurePayerOfWedding($expense, $data);
 
             $payment = $expense->payments()->make(Arr::except($data, 'currency'));
             $payment->currency = $expense->currency;
@@ -47,7 +48,8 @@ final class ManageExpensePayment
 
             $expense->refreshPaymentTotals();
 
-            return $payment->setRelation('expense', $expense);
+            // The payer comes back with the payment, so the response can name who paid.
+            return $payment->setRelation('expense', $expense)->load('payer');
         });
     }
 
@@ -65,6 +67,7 @@ final class ManageExpensePayment
         return DB::transaction(function () use ($payment, $data): ExpensePayment {
             $expense = $this->lockExpense($payment->expense_id);
             $this->ensureExpenseCurrency($expense, $data);
+            $this->ensurePayerOfWedding($expense, $data);
 
             $payment = ExpensePayment::query()->lockForUpdate()->findOrFail($payment->getKey());
             $payment->fill(Arr::except($data, 'currency'));
@@ -79,7 +82,8 @@ final class ManageExpensePayment
 
             $expense->refreshPaymentTotals();
 
-            return $payment->setRelation('expense', $expense);
+            // The payer comes back with the payment, so the response can name who paid.
+            return $payment->setRelation('expense', $expense)->load('payer');
         });
     }
 
@@ -193,6 +197,31 @@ final class ManageExpensePayment
         if (enum_value($data['currency']) !== $expense->currency->value) {
             throw ValidationException::withMessages([
                 'currency' => __('Payments must be in the expense currency (:currency).', ['currency' => $expense->currency->value]),
+            ]);
+        }
+    }
+
+    /**
+     * A payer_id from a request must be one of the expense's wedding's payers. Payments carry no
+     * wedding_id, so no foreign key can enforce this; without the check a payment could point
+     * at another user's payer (IDOR). One message for every failure, so a foreign id is never
+     * confirmed.
+     *
+     * @param  array<string, mixed>  $data
+     *
+     * @throws ValidationException
+     */
+    private function ensurePayerOfWedding(Expense $expense, array $data): void
+    {
+        $payerId = $data['payer_id'] ?? null;
+
+        if ($payerId === null) {
+            return;
+        }
+
+        if (! is_numeric($payerId) || ! $expense->wedding->payers()->whereKey((int) $payerId)->exists()) {
+            throw ValidationException::withMessages([
+                'payer_id' => __("The selected payer is not one of this wedding's payers."),
             ]);
         }
     }

@@ -15,11 +15,13 @@ export interface ListFilters {
   currency?: string
   date_from?: string
   date_to?: string
+  /** Payer id (expenses only; other lists never set it). */
+  payer_id?: string
   sort: string
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
-const FILTER_KEYS = ['category_id', 'status', 'currency', 'date_from', 'date_to', 'sort'] as const
+const FILTER_KEYS = ['category_id', 'status', 'currency', 'date_from', 'date_to', 'payer_id', 'sort'] as const
 
 /**
  * Filters, sort and page of a list, kept in the URL (?status=received&page=2) so a reload,
@@ -45,6 +47,7 @@ export function useListQuery(options: ListQueryOptions) {
     const categoryId = read('category_id')
     const from = read('date_from')
     const to = read('date_to')
+    const payerId = read('payer_id')
 
     return {
       category_id: categoryId && /^\d+$/.test(categoryId) ? categoryId : undefined,
@@ -53,6 +56,7 @@ export function useListQuery(options: ListQueryOptions) {
       date_from: from && DATE.test(from) ? from : undefined,
       // The API requires date_to >= date_from.
       date_to: to && DATE.test(to) && (!from || !DATE.test(from) || to >= from) ? to : undefined,
+      payer_id: payerId && /^\d+$/.test(payerId) ? payerId : undefined,
       sort: sort && options.sortable.includes(sort.replace(/^-/, '')) ? sort : options.defaultSort
     }
   })

@@ -1,18 +1,22 @@
 <script setup lang="ts">
 import * as z from 'zod'
 import type { FormSubmitEvent } from '@nuxt/ui'
-import type { Category, CurrencyCode, Expense, ExchangeRate, ResourceResponse } from '~/types/api'
+import type { Category, CurrencyCode, Expense, ExpensePayment, ExchangeRate, Payer, ResourceResponse } from '~/types/api'
 
 /**
- * Create or edit an expense. Only planned, booked and cancelled can be chosen: partially
- * paid and paid follow from payments. The rate is the one of the save day; an edit keeps
- * the stored rate unless the currency changes, and the currency is locked once payments
- * exist (docs/business-rules.md).
+ * Quick entry: an expense is recorded once it is paid, with the amount actually paid and
+ * the payment date. The backend stores the amount as both estimate and actual and keeps one
+ * payment on that date in step, in the same transaction (docs/business-rules.md), so the
+ * status derives to paid. Expenses with several payments keep their payments as they are:
+ * only the details and amount can be edited here, the payments on the expense page.
+ * An optional proof of payment is uploaded to the single payment right after the save.
  */
 const props = defineProps<{
   weddingId: number
   categories: Category[]
   rates: ExchangeRate[]
+  /** The wedding's payer list (Settings). */
+  payers: Payer[]
   expense: Expense | null
 }>()
 
@@ -22,23 +26,24 @@ const emit = defineEmits<{ saved: [expense: Expense] }>()
 const { t } = useI18n()
 const categoryName = useCategoryName()
 const api = useApi()
+const toast = useToast()
 const weddings = useWeddingsStore()
 const base = computed(() => weddings.baseCurrency)
-
-const USER_STATUSES = ['planned', 'booked', 'cancelled'] as const
-type UserStatus = typeof USER_STATUSES[number]
+const today = computed(() => todayInAppTimezone())
 
 interface ExpenseFormState {
   category_id: number | undefined
   description: string
   vendor_name: string
   currency: CurrencyCode
-  estimated_amount: string
-  actual_amount: string
-  /** undefined: leave the status as it is (e.g. derived from payments). */
-  status: UserStatus | undefined
-  due_date: string
+  amount: string
+  paid_date: string
+  /** Who handed over the money (a name), stored on the payment. */
+  /** Payer id as a string, or NO_PAYER (selects cannot hold an empty value). */
+  payer_id: string
   notes: string
+  /** Proof of payment, uploaded to the payment after the save; null keeps the current one. */
+  receipt: File | null | undefined
 }
 
 function blank(): ExpenseFormState {
@@ -47,26 +52,48 @@ function blank(): ExpenseFormState {
     description: '',
     vendor_name: '',
     currency: base.value,
-    estimated_amount: '',
-    actual_amount: '',
-    status: 'planned',
-    due_date: '',
-    notes: ''
+    amount: '',
+    paid_date: today.value,
+    payer_id: NO_PAYER,
+    notes: '',
+    receipt: null
   }
 }
 
 const state = reactive<ExpenseFormState>(blank())
+
+/** Payments of the expense being edited; null until loaded (or for a new expense). */
+const payments = ref<ExpensePayment[] | null>(null)
+const loadingPayments = ref(false)
+const hasPayments = computed(() => !!props.expense && /[1-9]/.test(props.expense.paid_amount.amount))
+/** Several payments (instalments): the paid date is not synced from this form. */
+const severalPayments = computed(() => (payments.value?.length ?? 0) > 1)
+const receiptAccept = RECEIPT_TYPES.join(',')
+/** Receipt already on the single payment, if any: a new file replaces it. */
+const currentReceipt = computed(() => (payments.value?.length === 1 ? payments.value[0]!.receipt : null))
 
 const schema = computed(() => z.object({
   category_id: z.number({ error: t('validation.required') }),
   description: z.string().trim().min(1, t('validation.required')).max(255, t('validation.max', { max: 255 })),
   vendor_name: z.string().max(150, t('validation.max', { max: 150 })),
   currency: z.enum(['LAK', 'USD', 'THB']),
-  estimated_amount: z.string().regex(amountPattern(state.currency), t('validation.money')),
-  actual_amount: z.string().regex(amountPattern(state.currency), t('validation.money')).or(z.literal('')),
-  status: z.enum(USER_STATUSES).optional(),
-  due_date: z.string(),
-  notes: z.string().max(5000, t('validation.max', { max: 5000 }))
+  amount: z.string()
+    .regex(amountPattern(state.currency), t('validation.money'))
+    .refine(value => /[1-9]/.test(value), t('validation.positive')),
+  paid_date: severalPayments.value
+    ? z.string()
+    : z.string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/, t('validation.required'))
+        .refine(value => value <= today.value, t('payments.form.notInFuture')),
+  payer_id: z.string(),
+  notes: z.string().max(5000, t('validation.max', { max: 5000 })),
+  receipt: z.instanceof(File).nullish().superRefine((file, context) => {
+    const problem = file ? receiptFileProblem(file) : null
+
+    if (problem) {
+      context.addIssue({ code: 'custom', message: t(problem.key, problem) })
+    }
+  })
 }))
 
 type Schema = z.output<typeof schema.value>
@@ -74,11 +101,29 @@ type Schema = z.output<typeof schema.value>
 const form = useTemplateRef('form')
 const submitting = ref(false)
 
-const hasPayments = computed(() => !!props.expense && /[1-9]/.test(props.expense.paid_amount.amount))
-const derivedStatus = computed(() => (props.expense && !(USER_STATUSES as readonly string[]).includes(props.expense.status) ? props.expense.status : null))
-
 const categoryItems = computed(() => props.categories.map(category => ({ value: category.id, label: categoryName(category.name) })))
-const statusItems = computed(() => USER_STATUSES.map(value => ({ value, label: t(`status.${value}`) })))
+
+async function loadPayments(expense: Expense): Promise<void> {
+  if (expense.payments) {
+    payments.value = expense.payments
+  } else if (!hasPayments.value) {
+    payments.value = []
+  } else {
+    // Fallback when the caller passed an expense without its payments.
+    loadingPayments.value = true
+    try {
+      const { data } = await api.get<ResourceResponse<Expense>>(`/weddings/${props.weddingId}/expenses/${expense.id}`)
+      payments.value = data.payments ?? []
+    } finally {
+      loadingPayments.value = false
+    }
+  }
+
+  if (payments.value.length === 1) {
+    state.paid_date = payments.value[0]!.paid_date
+    state.payer_id = payments.value[0]!.payer_id ? String(payments.value[0]!.payer_id) : NO_PAYER
+  }
+}
 
 watch(open, (isOpen) => {
   if (!isOpen) {
@@ -86,44 +131,73 @@ watch(open, (isOpen) => {
   }
 
   const expense = props.expense
+  payments.value = null
   Object.assign(state, expense
     ? {
         category_id: expense.category_id,
         description: expense.description,
         vendor_name: expense.vendor_name ?? '',
         currency: expense.currency,
-        estimated_amount: expense.estimated_amount.amount,
-        actual_amount: expense.actual_amount?.amount ?? '',
-        // A status derived from payments is not offered; it stays unless the user picks one.
-        status: (USER_STATUSES as readonly string[]).includes(expense.status) ? expense.status as UserStatus : undefined,
-        due_date: expense.due_date ?? '',
-        notes: expense.notes ?? ''
+        amount: (expense.actual_amount ?? expense.estimated_amount).amount,
+        paid_date: '',
+        payer_id: NO_PAYER,
+        notes: expense.notes ?? '',
+        receipt: null
       }
     : blank())
+
+  if (expense) {
+    loadPayments(expense)
+  }
 })
 
-// Kept when editing without changing the currency; a new snapshot (today's rate) otherwise.
-const snapshot = computed(() => (props.expense && props.expense.currency === state.currency ? props.expense.exchange_rate : null))
+// The paid base amount uses the payment's rate: the stored one while its date is unchanged,
+// otherwise the rate effective on the new paid date.
+const snapshot = computed(() => {
+  const payment = payments.value?.length === 1 ? payments.value[0]! : null
+
+  return payment && payment.paid_date === state.paid_date ? payment.exchange_rate : null
+})
+
+/**
+ * A second request after the save: the receipt needs the payment id. The expense is already
+ * saved when this runs, so a failure only warns; the receipt can be attached from the list.
+ */
+async function uploadReceipt(expenseId: number, paymentId: number, file: File): Promise<void> {
+  const body = new FormData()
+  body.append('receipt', file)
+
+  try {
+    await api.upload(receiptUrl(props.weddingId, expenseId, paymentId), body, () => {})
+  } catch (error) {
+    toast.add({
+      title: t('receipts.uploadAfterSaveFailed'),
+      description: error instanceof ApiValidationError ? (error.errors.receipt?.[0] ?? error.message) : undefined,
+      color: 'warning',
+      icon: 'i-lucide-triangle-alert'
+    })
+  }
+}
 
 async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
   submitting.value = true
   const data = event.data
+  // One amount: what was paid is both the estimate and the actual.
   const payload: Record<string, unknown> = {
     category_id: data.category_id,
     description: data.description,
     vendor_name: data.vendor_name || null,
-    estimated_amount: data.estimated_amount,
-    actual_amount: data.actual_amount || null,
-    due_date: data.due_date || null,
+    estimated_amount: data.amount,
+    actual_amount: data.amount,
     notes: data.notes || null
   }
 
-  // Currency only when it can change; status only when chosen and different.
+  if (!severalPayments.value) {
+    payload.paid_date = data.paid_date
+    payload.payer_id = data.payer_id === NO_PAYER ? null : Number(data.payer_id)
+  }
   if (!hasPayments.value) {
     payload.currency = data.currency
-  }
-  if (data.status && data.status !== props.expense?.status) {
-    payload.status = data.status
   }
 
   try {
@@ -131,12 +205,22 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
       ? await api.patch<ResourceResponse<Expense>>(`/weddings/${props.weddingId}/expenses/${props.expense.id}`, payload)
       : await api.post<ResourceResponse<Expense>>(`/weddings/${props.weddingId}/expenses`, payload)
 
+    // The receipt belongs to the payment the save just created or updated.
+    const payment = saved.payments?.length === 1 ? saved.payments[0]! : null
+    if (data.receipt && payment) {
+      await uploadReceipt(saved.id, payment.id, data.receipt)
+    }
+
     open.value = false
     emit('saved', saved)
   } catch (error) {
     if (error instanceof ApiValidationError) {
-      // The currency picker is part of the estimated amount field.
-      form.value?.setErrors(toFormErrors(error, { currency: 'estimated_amount' }))
+      // The form has one amount field, which also holds the currency picker.
+      form.value?.setErrors(toFormErrors(error, {
+        currency: 'amount',
+        estimated_amount: 'amount',
+        actual_amount: 'amount'
+      }))
     }
   } finally {
     submitting.value = false
@@ -194,67 +278,74 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
         </UFormField>
 
         <UFormField
-          :label="$t('expenses.fields.estimated')"
+          :label="$t('expenses.fields.amountPaid')"
           :help="hasPayments ? $t('expenses.form.currencyLocked') : undefined"
-          name="estimated_amount"
+          name="amount"
           required
         >
           <MoneyInput
-            v-model="state.estimated_amount"
+            v-model="state.amount"
             v-model:currency="state.currency"
             :currency-editable="!hasPayments"
           />
         </UFormField>
 
-        <UFormField
-          :label="$t('expenses.fields.actual')"
-          :help="$t('expenses.form.actualHelp')"
-          name="actual_amount"
-        >
-          <MoneyInput
-            v-model="state.actual_amount"
-            :currency="state.currency"
-            :currency-editable="false"
-          />
-        </UFormField>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <UFormField
+            :label="$t('payments.fields.paidDate')"
+            :help="severalPayments ? $t('expenses.form.severalPayments') : undefined"
+            name="paid_date"
+            :required="!severalPayments"
+          >
+            <DateInput
+              v-model="state.paid_date"
+              :max="today"
+              :disabled="severalPayments || loadingPayments"
+            />
+          </UFormField>
+
+          <!-- Instalments each have their own payer, edited on the expense page. -->
+          <UFormField
+            v-if="!severalPayments"
+            :label="$t('payments.fields.payer')"
+            name="payer_id"
+          >
+            <PayerSelect
+              v-model="state.payer_id"
+              :wedding-id="weddingId"
+              :payers="payers"
+              :disabled="loadingPayments"
+            />
+          </UFormField>
+        </div>
 
         <RatePreview
           :wedding-id="weddingId"
           :currency="state.currency"
           :base="base"
-          :date="todayInAppTimezone()"
+          :date="state.paid_date || today"
           :rates="rates"
           :snapshot="snapshot"
-          :amounts="[
-            { label: $t('expenses.fields.estimated'), amount: state.estimated_amount },
-            { label: $t('expenses.fields.actual'), amount: state.actual_amount }
-          ]"
+          :amounts="[{ label: $t('expenses.fields.amountPaid'), amount: state.amount }]"
         />
 
-        <div class="grid gap-4 sm:grid-cols-2">
-          <UFormField
-            :label="$t('fields.status')"
-            :help="derivedStatus ? $t('expenses.form.statusDerived', { status: $t(`status.${derivedStatus}`) }) : $t('expenses.form.statusHelp')"
-            name="status"
-          >
-            <USelect
-              v-model="state.status"
-              :items="statusItems"
-              :placeholder="derivedStatus ? $t(`status.${derivedStatus}`) : undefined"
-              class="w-full"
-            />
-          </UFormField>
-
-          <UFormField
-            :label="$t('expenses.fields.dueDate')"
-            name="due_date"
-          >
-            <DateInput
-              v-model="state.due_date"
-              clearable
-            />
-          </UFormField>
-        </div>
+        <!-- Instalments have one receipt per payment, managed on the expense page. -->
+        <UFormField
+          v-if="!severalPayments"
+          :label="$t('receipts.column')"
+          :help="currentReceipt ? $t('receipts.replaceHint', { name: currentReceipt.original_name }) : undefined"
+          name="receipt"
+        >
+          <UFileUpload
+            v-model="state.receipt"
+            :accept="receiptAccept"
+            :label="$t('receipts.drop')"
+            :description="$t('receipts.limits')"
+            icon="i-lucide-paperclip"
+            layout="list"
+            class="w-full"
+          />
+        </UFormField>
 
         <UFormField
           :label="$t('fields.notes')"
@@ -282,6 +373,7 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
           form="expense-form"
           :label="$t('common.save')"
           :loading="submitting"
+          :disabled="loadingPayments"
         />
       </div>
     </template>

@@ -51,7 +51,7 @@ final class DashboardSummaryService
      *     summary: array<string, string|array<string, string>>,
      *     per_currency: list<array{currency: Currency, revenue: array<string, array{amount: string, base: string}>, expenses: array<string, array{amount: string, base: string}>}>,
      *     categories: list<array{id: int, name: string, planned: ?string, estimated: string, actual: string, paid: string, committed: string, used_percent: ?string, health: ?BudgetHealth}>,
-     *     expense_breakdown: list<array{category_id: int, name: string, committed: string, share_percent: string}>,
+     *     expense_breakdown: list<array{category_id: int, name: string, paid: string, share_percent: string}>,
      *     unplanned_spending: list<array{id: int, name: string, committed: string}>,
      *     cash_flow: list<array{month: string, inflow: string, outflow: string, net: string, cumulative: string}>,
      *     upcoming_payments: Collection<int, Expense>,
@@ -99,7 +99,7 @@ final class DashboardSummaryService
                 'unallocated_budget' => (string) ($budgetTarget - new Number($planned)),
             ],
             'per_currency' => $this->perCurrency($revenues, $expenses),
-            ...$this->categoryFigures($categories, $expenseTotals['committed']),
+            ...$this->categoryFigures($categories, $expenseTotals['paid']),
             'cash_flow' => $this->cashFlow($wedding),
             'upcoming_payments' => $this->upcomingPayments($wedding, $today),
         ];
@@ -228,19 +228,21 @@ final class DashboardSummaryService
      * Budget vs actual per category and the breakdown chart, from the same aggregated rows.
      *
      * Health and "used" compare the committed amount with the plan, so a category whose quotes
-     * already exceed the plan turns red before the invoices arrive.
+     * already exceed the plan turns red before the invoices arrive. The breakdown chart is a
+     * report of money actually paid (decided 2026-11-23), so it uses paid, not committed.
      *
      * @param  Collection<int, object>  $rows
      * @return array{categories: list<array<string, mixed>>, expense_breakdown: list<array<string, mixed>>, unplanned_spending: list<array{id: int, name: string, committed: string}>}
      */
-    private function categoryFigures(Collection $rows, string $totalCommitted): array
+    private function categoryFigures(Collection $rows, string $totalPaid): array
     {
-        $total = new Number($totalCommitted);
+        $total = new Number($totalPaid);
         $categories = [];
         $breakdown = [];
 
         foreach ($rows as $row) {
             $committed = new Number($row->base_committed ?? '0.00');
+            $paid = new Number($row->base_paid ?? '0.00');
             $planned = $row->planned_amount === null ? null : new Number($row->planned_amount);
 
             $categories[] = [
@@ -255,19 +257,19 @@ final class DashboardSummaryService
                 'health' => BudgetHealth::of($committed, $planned),
             ];
 
-            if ($committed > 0) {
+            if ($paid > 0) {
                 $breakdown[] = [
                     'category_id' => (int) $row->id,
                     'name' => $row->name,
-                    'committed' => (string) $committed,
+                    'paid' => (string) $paid,
                     // Rounded per slice, so the shares may add up to 99.99 or 100.01.
-                    'share_percent' => (string) ($committed * 100 / $total)->round(2),
+                    'share_percent' => (string) ($paid * 100 / $total)->round(2),
                 ];
             }
         }
 
         // Largest slice first (ties by name), so the chart and its legend read in order of size.
-        usort($breakdown, fn (array $a, array $b): int => bccomp($b['committed'], $a['committed'], 2) ?: strcmp($a['name'], $b['name']));
+        usort($breakdown, fn (array $a, array $b): int => bccomp($b['paid'], $a['paid'], 2) ?: strcmp($a['name'], $b['name']));
 
         // Spending without a plan has no health (nothing to compare with), so it is listed apart
         // instead of being flagged over budget. A plan of 0 is a plan: that category is red.

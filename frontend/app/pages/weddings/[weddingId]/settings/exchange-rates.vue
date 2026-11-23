@@ -9,7 +9,7 @@ import type { CurrencyCode, ExchangeRate, PaginatedResponse } from '~/types/api'
 const { t, d } = useI18n()
 const route = useRoute()
 const api = useApi()
-const toast = useToast()
+const alert = useAlert()
 const weddings = useWeddingsStore()
 
 useHead({ title: () => t('settings.exchangeRates') })
@@ -88,36 +88,21 @@ function openEdit(rate: ExchangeRate): void {
 }
 
 async function onSaved(): Promise<void> {
-  toast.add({ title: t('rates.saved'), color: 'success', icon: 'i-lucide-check' })
-  await load()
+  await Promise.all([alert.success(t('rates.saved')), load()])
 }
 
-// Delete
-const deleting = ref<ExchangeRate | null>(null)
-const deleteOpen = ref(false)
-const deleteBusy = ref(false)
+async function askDelete(rate: ExchangeRate): Promise<void> {
+  const deleted = await alert.confirmDestructive({
+    title: t('rates.deleteTitle'),
+    text: t('rates.deleteDescription'),
+    confirmLabel: t('common.delete'),
+    action: async () => {
+      await api.delete(`/weddings/${weddingId.value}/exchange-rates/${rate.id}`, { expectedStatuses: DIALOG_ERROR_STATUSES })
+    }
+  })
 
-function askDelete(rate: ExchangeRate): void {
-  deleting.value = rate
-  deleteOpen.value = true
-}
-
-async function confirmDelete(): Promise<void> {
-  if (!deleting.value) {
-    return
-  }
-
-  deleteBusy.value = true
-
-  try {
-    await api.delete(`/weddings/${weddingId.value}/exchange-rates/${deleting.value.id}`)
-    deleteOpen.value = false
-    toast.add({ title: t('rates.deleted'), color: 'success', icon: 'i-lucide-check' })
-    await load()
-  } catch {
-    // Toasted by useApi.
-  } finally {
-    deleteBusy.value = false
+  if (deleted) {
+    await Promise.all([alert.success(t('rates.deleted')), load()])
   }
 }
 </script>
@@ -210,15 +195,6 @@ async function confirmDelete(): Promise<void> {
       :rate="editing"
       :preset-currency="presetCurrency"
       @saved="onSaved"
-    />
-
-    <ConfirmModal
-      v-model:open="deleteOpen"
-      :title="$t('rates.deleteTitle')"
-      :description="$t('rates.deleteDescription')"
-      :confirm-label="$t('common.delete')"
-      :loading="deleteBusy"
-      @confirm="confirmDelete"
     />
   </div>
 </template>

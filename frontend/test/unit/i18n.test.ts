@@ -58,7 +58,7 @@ const dynamicPrefixes = new Set(sources.flatMap(({ code }) =>
 describe('translation keys', () => {
   it('finds the keys used in app/', () => {
     expect(staticKeys.size).toBeGreaterThan(30)
-    expect(dynamicPrefixes).toEqual(new Set(['weddings.status', 'currency', 'categories.form.createTitle', 'status', 'paymentMethod', 'dashboard.health', 'dashboard.gap', 'dashboard.perCurrency', 'dashboard.start', 'categoryNames', 'guestGroup', 'giftEnvelopes.sort']))
+    expect(dynamicPrefixes).toEqual(new Set(['weddings.status', 'currency', 'categories.form.createTitle', 'status', 'paymentMethod', 'dashboard.perCurrency', 'dashboard.start', 'categoryNames', 'guestGroup', 'giftEnvelopes.sort']))
   })
 
   it('translates exactly the default categories the backend seeds', () => {

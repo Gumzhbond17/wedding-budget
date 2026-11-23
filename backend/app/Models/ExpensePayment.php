@@ -17,8 +17,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * - exchange_rate and base_amount: set by the currency conversion service;
  * - receipt_*: set by the upload handler after MIME and size validation.
  * receipt_path is hidden so an internal storage path never leaks into serialized output.
+ * payer_id is fillable, but ManageExpensePayment checks it belongs to the expense's wedding.
  */
-#[Fillable(['amount', 'paid_date', 'payment_method', 'notes'])]
+#[Fillable(['amount', 'paid_date', 'payment_method', 'payer_id', 'notes'])]
 #[Hidden(['receipt_path'])]
 class ExpensePayment extends Model
 {
@@ -47,5 +48,15 @@ class ExpensePayment extends Model
     public function expense(): BelongsTo
     {
         return $this->belongsTo(Expense::class);
+    }
+
+    /**
+     * Who paid, from the wedding's payer list (Settings); null when not recorded.
+     *
+     * @return BelongsTo<Payer, $this>
+     */
+    public function payer(): BelongsTo
+    {
+        return $this->belongsTo(Payer::class);
     }
 }

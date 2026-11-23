@@ -17,6 +17,6 @@ final class ListExpensePayments
      */
     public function handle(Expense $expense): Collection
     {
-        return $expense->payments()->orderBy('paid_date')->orderBy('id')->get();
+        return $expense->payments()->with('payer')->orderBy('paid_date')->orderBy('id')->get();
     }
 }
