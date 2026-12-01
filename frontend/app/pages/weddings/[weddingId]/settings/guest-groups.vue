@@ -143,7 +143,7 @@ async function askDelete(group: GuestGroup): Promise<void> {
             :aria-label="$t('common.rowNumber')"
           >{{ index + 1 }}</span>
           <div class="min-w-0 flex-1">
-            <p class="font-medium break-words text-highlighted">
+            <p class="font-medium wrap-break-word text-highlighted">
               {{ groupName(group.name) }}
             </p>
             <p class="text-xs text-muted">

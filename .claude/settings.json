@@ -40,7 +40,11 @@
       "Bash(curl -s -o /dev/null -w \"%{http_code}\\\\n\" http://localhost:3000/login)",
       "Bash(grep -n \"columns \\\\`ລະຫັດ\\\\` \\(id\\)\" docs/business-rules.md)",
       "Bash(xargs grep -n \"sort\")",
-      "PowerShell(cd backend; & \"$env:USERPROFILE\\\\.config\\\\herd\\\\bin\\\\php85.bat\" vendor/bin/pint --dirty --format agent; & \"$env:USERPROFILE\\\\.config\\\\herd\\\\bin\\\\php85.bat\" artisan test --compact tests/Feature/Actions/DeleteWeddingTest.php)"
+      "PowerShell(cd backend; & \"$env:USERPROFILE\\\\.config\\\\herd\\\\bin\\\\php85.bat\" vendor/bin/pint --dirty --format agent; & \"$env:USERPROFILE\\\\.config\\\\herd\\\\bin\\\\php85.bat\" artisan test --compact tests/Feature/Actions/DeleteWeddingTest.php)",
+      "PowerShell(git push origin feat/actual-money-report-and-payers:main)",
+      "PowerShell(git merge --ff-only origin/main)",
+      "PowerShell(git stash push .claude/settings.json)",
+      "PowerShell(git pull --ff-only)"
     ],
     "additionalDirectories": [
       "c:\\Users\\thipphavanh.p\\Herd\\wedding-budget\\frontend\\app\\pages\\weddings\\[weddingId]\\expenses"

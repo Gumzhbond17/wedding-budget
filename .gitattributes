@@ -1,4 +1,4 @@
-﻿# Use LF everywhere (matches Docker/Linux, Pint, ESLint, Prettier)
+# Use LF everywhere (matches Docker/Linux, Pint, ESLint, Prettier)
 * text=auto eol=lf
 
 # Windows-only scripts keep CRLF

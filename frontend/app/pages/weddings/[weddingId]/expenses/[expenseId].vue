@@ -127,7 +127,7 @@ async function askDeletePayment(payment: ExpensePayment): Promise<void> {
     <template v-else>
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0">
-          <h1 class="text-2xl font-semibold break-words text-highlighted">
+          <h1 class="text-2xl font-semibold wrap-break-word text-highlighted">
             {{ expense.description }}
           </h1>
           <p class="text-sm text-muted">
@@ -237,7 +237,7 @@ async function askDeletePayment(payment: ExpensePayment): Promise<void> {
                 </p>
                 <p
                   v-if="payment.notes"
-                  class="text-xs break-words text-muted"
+                  class="text-xs wrap-break-word text-muted"
                 >
                   {{ payment.notes }}
                 </p>

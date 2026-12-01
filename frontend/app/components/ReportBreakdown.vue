@@ -51,7 +51,7 @@ const { format } = useCurrency()
         class="space-y-1.5 px-4 py-3 sm:px-6"
       >
         <div class="flex items-baseline justify-between gap-3">
-          <span class="min-w-0 font-medium break-words text-highlighted">{{ row.label }}</span>
+          <span class="min-w-0 font-medium wrap-break-word text-highlighted">{{ row.label }}</span>
           <span class="shrink-0 font-medium tabular-nums text-highlighted">{{ format(row.amount) }}</span>
         </div>
         <div class="flex items-center gap-3 text-xs text-muted">
