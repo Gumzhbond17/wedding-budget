@@ -96,8 +96,18 @@ export interface Revenue {
   updated_at: IsoDateTime | null
 }
 
-/** App\Enums\GuestGroup; the ordered list is GUEST_GROUPS in utils/guestGroups.ts. */
-export type GuestGroup = 'groom_family' | 'bride_family' | 'relatives' | 'friends' | 'colleagues' | 'neighbors' | 'other'
+/**
+ * Who gave gift envelopes (Settings), referenced by envelopes by id. New weddings get the
+ * defaults (backend GuestGroup::DEFAULT_NAMES), shown translated while unrenamed.
+ */
+export interface GuestGroup {
+  id: number
+  name: string
+  /** On the list only: envelopes in this group, deleted ones included (in use: cannot be deleted). */
+  envelopes_count?: number
+  created_at: IsoDateTime | null
+  updated_at: IsoDateTime | null
+}
 
 /** Who pays expenses (Settings), referenced by payments by id. Not a user account. */
 export interface Payer {
@@ -109,24 +119,44 @@ export interface Payer {
   updated_at: IsoDateTime | null
 }
 
-/** Invitation card money from one guest; amount is always in the wedding's base currency. */
+/**
+ * Invitation card money from one guest; amount is always in the wedding's base currency.
+ * Only the name is required: amount, group and date may be filled in later. Without an amount
+ * or a date the envelope is a draft and counts in no total.
+ */
 export interface GiftEnvelope {
   id: number
   full_name: string
-  amount: Money
-  guest_group: GuestGroup
-  received_date: IsoDate
+  amount: Money | null
+  guest_group_id: number | null
+  guest_group: { id: number, name: string } | null
+  /** Groom's or bride's side; null while not specified. */
+  side: WeddingSide | null
+  received_date: IsoDate | null
+  is_draft: boolean
   notes: string | null
   created_at: IsoDateTime | null
   updated_at: IsoDateTime | null
 }
 
-/** meta.summary of the envelope list: the whole wedding, list filters not applied. */
+/**
+ * meta.summary of the envelope list: the whole wedding, list filters not applied. Counts
+ * include drafts; totals do not.
+ */
 export interface GiftEnvelopeSummary {
   count: number
+  drafts: number
   total: Money
-  groups: Array<{ guest_group: GuestGroup, count: number, total: Money }>
+  /** Every group of the wedding, in Settings order, zeros when unused. */
+  groups: Array<{ id: number, name: string, count: number, total: Money }>
+  /** Envelopes with no group yet. */
+  ungrouped: { count: number, total: Money }
+  /** Per side, always all three; `none`: side not specified. */
+  sides: Record<WeddingSide | 'none', { count: number, total: Money }>
 }
+
+/** Which side of the couple an envelope came from (backend App\Enums\WeddingSide). */
+export type WeddingSide = 'groom' | 'bride'
 
 export interface Receipt {
   original_name: string
@@ -193,6 +223,8 @@ export interface Dashboard {
     budget_target: Money
     /** gift_envelopes is already included in received. */
     revenue: { expected: Money, received: Money, total: Money, gift_envelopes: Money }
+    /** revenue.gift_envelopes split by side; the three add up to it. */
+    gift_envelopes_by_side: Record<WeddingSide | 'none', Money>
     expenses: { estimated: Money, actual: Money, paid: Money, committed: Money }
     remaining_budget: Money
     net_cash_position: Money
@@ -306,7 +338,10 @@ export interface Report {
     net: Money
   }
   revenue_by_category: Array<ReportRow & { id: number, name: string }>
-  gift_envelopes_by_group: Array<ReportRow & { group: GuestGroup }>
+  /** id and name null: envelopes with no group yet. Grouped by id, so a rename keeps one line. */
+  gift_envelopes_by_group: Array<ReportRow & { id: number | null, name: string | null }>
+  /** Only sides with envelopes in the period; side null: not specified. */
+  gift_envelopes_by_side: Array<ReportRow & { side: WeddingSide | null }>
   expenses_by_category: Array<ReportRow & { id: number, name: string }>
   /** id and name null: payments without a payer. Grouped by id, so a rename keeps one line. */
   expenses_by_payer: Array<ReportRow & { id: number | null, name: string | null }>

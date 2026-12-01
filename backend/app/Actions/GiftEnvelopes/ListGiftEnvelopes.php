@@ -19,7 +19,12 @@ final class ListGiftEnvelopes
     {
         return $wedding->giftEnvelopes()
             ->when($criteria->search, fn ($query, string $search) => $query->whereLike('full_name', '%'.$this->escapeLike($search).'%'))
-            ->when($criteria->guestGroup, fn ($query, string $group) => $query->where('guest_group', $group))
+            ->with('guestGroup')
+            ->when($criteria->guestGroupId, fn ($query, int $groupId) => $query->where('guest_group_id', $groupId))
+            ->when($criteria->side, fn ($query, string $side) => $side === GiftEnvelopeListCriteria::SIDE_NONE
+                ? $query->whereNull('side')
+                : $query->where('side', $side))
+            ->when($criteria->draft !== null, fn ($query) => $criteria->draft ? $query->drafts() : $query->counted())
             ->when($criteria->dateFrom, fn ($query, string $from) => $query->where('received_date', '>=', $from))
             ->when($criteria->dateTo, fn ($query, string $to) => $query->where('received_date', '<=', $to))
             ->orderBy($criteria->sortColumn, $criteria->sortDirection)

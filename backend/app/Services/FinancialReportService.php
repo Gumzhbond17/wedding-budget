@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Revenue and expense report of actual money over a period (docs/business-rules.md):
  * - revenue = received revenues by received_date, per category, plus gift envelopes by
- *   received_date, per guest group (expected revenue is left out);
+ *   received_date, per guest group and per side (groom/bride) (expected revenue is left out);
  * - expenses = payments by paid_date, per expense category and per payer (the wedding's payer
  *   list in Settings, grouped by id; payments without a payer are one "not specified" row).
  *
@@ -35,7 +35,8 @@ final class FinancialReportService
      *     base_currency: Currency,
      *     totals: array{revenue_received: string, gift_envelopes: string, expenses_paid: string, net: string},
      *     revenue_by_category: list<array{id: int, name: string, amount: string, count: int, share_percent: string}>,
-     *     gift_envelopes_by_group: list<array{group: string, amount: string, count: int, share_percent: string}>,
+     *     gift_envelopes_by_group: list<array{id: ?int, name: ?string, amount: string, count: int, share_percent: string}>,
+     *     gift_envelopes_by_side: list<array{side: ?string, amount: string, count: int, share_percent: string}>,
      *     expenses_by_category: list<array{id: int, name: string, amount: string, count: int, share_percent: string}>,
      *     expenses_by_payer: list<array{id: ?int, name: ?string, amount: string, count: int, share_percent: string}>,
      * }
@@ -43,7 +44,9 @@ final class FinancialReportService
     public function build(Wedding $wedding, ?string $from, ?string $to): array
     {
         $revenue = $this->revenueByCategory($wedding, $from, $to);
-        $envelopes = $this->envelopesByGroup($wedding, $from, $to);
+        $envelopeRows = $this->envelopesByGroupAndSide($wedding, $from, $to);
+        $envelopes = $this->fold($envelopeRows, fn (object $row): string => (string) $row->id, ['id', 'name']);
+        $envelopesBySide = $this->fold($envelopeRows, fn (object $row): string => (string) $row->side, ['side']);
         $byCategory = $this->expensesByCategory($wedding, $from, $to);
         $byPayer = $this->expensesByPayer($wedding, $from, $to);
 
@@ -63,7 +66,9 @@ final class FinancialReportService
                 'net' => (string) ($received - $paid),
             ],
             'revenue_by_category' => $this->rows($revenue, $received, fn (object $row): array => ['id' => (int) $row->id, 'name' => $row->name]),
-            'gift_envelopes_by_group' => $this->rows($envelopes, $received, fn (object $row): array => ['group' => $row->guest_group]),
+            'gift_envelopes_by_group' => $this->rows($envelopes, $received, fn (object $row): array => ['id' => $row->id === null ? null : (int) $row->id, 'name' => $row->name]),
+            // Only sides that have envelopes in the period; side null = "not specified".
+            'gift_envelopes_by_side' => $this->rows($envelopesBySide, $received, fn (object $row): array => ['side' => $row->side]),
             'expenses_by_category' => $this->rows($byCategory, $paid, fn (object $row): array => ['id' => (int) $row->id, 'name' => $row->name]),
             'expenses_by_payer' => $this->rows($byPayer, $paid, fn (object $row): array => ['id' => $row->id === null ? null : (int) $row->id, 'name' => $row->name]),
         ];
@@ -89,19 +94,50 @@ final class FinancialReportService
     }
 
     /**
-     * Envelope amounts are already in the base currency.
+     * Envelope amounts are already in the base currency. Drafts are left out. One query per
+     * (group, side) pair, folded into the per-group and per-side sections by fold(), so the
+     * two sections always add up to the same envelope total. Grouped by group id, so a renamed
+     * group stays one line; envelopes with no group yet form one row with id and name null
+     * ("not specified"), and with no side one row with side null.
      *
      * @return Collection<int, object>
      */
-    private function envelopesByGroup(Wedding $wedding, ?string $from, ?string $to): Collection
+    private function envelopesByGroupAndSide(Wedding $wedding, ?string $from, ?string $to): Collection
     {
-        return $wedding->giftEnvelopes()->toBase()
-            ->when($from, fn ($query, string $date) => $query->where('received_date', '>=', $date))
-            ->when($to, fn ($query, string $date) => $query->where('received_date', '<=', $date))
-            ->select('guest_group')
-            ->selectRaw('SUM(amount) AS amount, COUNT(*) AS count')
-            ->groupBy('guest_group')
+        return $wedding->giftEnvelopes()->counted()->toBase()
+            ->leftJoin('guest_groups AS g', 'g.id', '=', 'gift_envelopes.guest_group_id')
+            ->when($from, fn ($query, string $date) => $query->where('gift_envelopes.received_date', '>=', $date))
+            ->when($to, fn ($query, string $date) => $query->where('gift_envelopes.received_date', '<=', $date))
+            ->select('g.id', 'g.name', 'gift_envelopes.side')
+            ->selectRaw('SUM(gift_envelopes.amount) AS amount, COUNT(*) AS count')
+            ->groupBy('g.id', 'g.name', 'gift_envelopes.side')
             ->get();
+    }
+
+    /**
+     * Adds up rows sharing a key into one row that keeps the given label columns, with BCMath
+     * (amounts are DECIMAL strings).
+     *
+     * @param  Collection<int, object>  $rows
+     * @param  Closure(object): string  $key
+     * @param  list<string>  $labels
+     * @return Collection<int, object>
+     */
+    private function fold(Collection $rows, Closure $key, array $labels): Collection
+    {
+        return $rows->groupBy($key)->map(function (Collection $group) use ($labels): object {
+            $first = $group->first();
+            $folded = [];
+            foreach ($labels as $label) {
+                $folded[$label] = $first->{$label};
+            }
+
+            return (object) [
+                ...$folded,
+                'amount' => (string) $this->sum($group),
+                'count' => $group->sum(fn (object $row): int => (int) $row->count),
+            ];
+        })->values();
     }
 
     /**
@@ -166,7 +202,7 @@ final class FinancialReportService
         })->all();
 
         usort($result, fn (array $a, array $b): int => bccomp($b['amount'], $a['amount'], 2)
-            ?: strcmp((string) ($a['name'] ?? $a['group'] ?? ''), (string) ($b['name'] ?? $b['group'] ?? '')));
+            ?: strcmp((string) ($a['name'] ?? $a['side'] ?? ''), (string) ($b['name'] ?? $b['side'] ?? '')));
 
         return $result;
     }

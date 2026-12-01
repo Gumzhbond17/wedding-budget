@@ -53,10 +53,14 @@ class WeddingFactory extends Factory
     }
 
     /**
-     * Same result as App\Actions\Weddings\CreateWedding: the wedding owns the default categories.
+     * Same result as App\Actions\Weddings\CreateWedding: the wedding owns the default categories
+     * and guest groups.
      */
     public function withDefaultCategories(): static
     {
-        return $this->afterCreating(fn (Wedding $wedding) => $wedding->createDefaultCategories());
+        return $this->afterCreating(function (Wedding $wedding): void {
+            $wedding->createDefaultCategories();
+            $wedding->createDefaultGuestGroups();
+        });
     }
 }

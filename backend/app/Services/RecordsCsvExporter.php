@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\Expense;
 use App\Models\ExpensePayment;
-use App\Models\GiftEnvelope;
 use App\Models\Revenue;
 use App\Models\Wedding;
 use Closure;
@@ -15,7 +14,8 @@ use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * CSV exports of a wedding's revenues, expense payments and gift envelopes (soft-deleted records excluded).
+ * CSV exports of a wedding's revenues, expense payments and report (soft-deleted records excluded).
+ * Gift envelopes are exported as XLSX or PDF instead (GiftEnvelopeExporter).
  *
  * - Streamed in chunks of CHUNK rows, so memory stays flat however many records there are.
  * - UTF-8 with a BOM: without it Excel guesses a legacy code page and Lao text is garbled.
@@ -105,7 +105,9 @@ final class RecordsCsvExporter
 
         foreach ([
             'Revenue by category' => ['revenue_by_category', 'name'],
-            'Gift envelopes by guest group' => ['gift_envelopes_by_group', 'group'],
+            'Gift envelopes by guest group' => ['gift_envelopes_by_group', 'name'],
+            // Side codes (groom, bride) stay untranslated, like the other codes.
+            'Gift envelopes by side' => ['gift_envelopes_by_side', 'side'],
             'Expenses by category' => ['expenses_by_category', 'name'],
             'Expenses by payer' => ['expenses_by_payer', 'name'],
         ] as $section => [$key, $label]) {
@@ -115,25 +117,6 @@ final class RecordsCsvExporter
         }
 
         return $this->streamRows($wedding, 'report', $rows);
-    }
-
-    /**
-     * Envelope amounts are already in the base currency, so there is no rate column.
-     */
-    public function giftEnvelopes(Wedding $wedding): StreamedResponse
-    {
-        $base = $wedding->base_currency->value;
-
-        return $this->stream($wedding, 'gift-envelopes', $wedding->giftEnvelopes(), [
-            'ID', 'Full name', 'Guest group', 'Received date', "Amount ({$base})", 'Notes',
-        ], fn (GiftEnvelope $envelope): array => [
-            $envelope->id,
-            $envelope->full_name,
-            $envelope->guest_group->value,
-            $envelope->received_date->toDateString(),
-            $envelope->amount,
-            $envelope->notes,
-        ]);
     }
 
     /**
@@ -150,9 +133,9 @@ final class RecordsCsvExporter
     }
 
     /**
-     * @param  HasMany<covariant Revenue|GiftEnvelope, Wedding>|HasManyThrough<ExpensePayment, Expense, Wedding>  $records
+     * @param  HasMany<Revenue, Wedding>|HasManyThrough<ExpensePayment, Expense, Wedding>  $records
      * @param  list<string>  $header
-     * @param  Closure(Revenue|ExpensePayment|GiftEnvelope): list<mixed>  $row
+     * @param  Closure(Revenue|ExpensePayment): list<mixed>  $row
      */
     private function stream(Wedding $wedding, string $type, HasMany|HasManyThrough $records, array $header, Closure $row): StreamedResponse
     {

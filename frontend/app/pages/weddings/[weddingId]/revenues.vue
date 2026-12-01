@@ -27,6 +27,8 @@ const list = useListQuery({ defaultSort: '-created_at', sortable: ['base_amount'
 const revenues = ref<Revenue[]>([])
 const total = ref(0)
 const perPage = ref(25)
+/** Number of the first row on this page (the API's meta.from), so numbering runs on across pages. */
+const firstRow = ref(1)
 const loading = ref(true)
 
 async function load(): Promise<void> {
@@ -37,6 +39,7 @@ async function load(): Promise<void> {
     revenues.value = response.data
     total.value = response.meta.total
     perPage.value = response.meta.per_page
+    firstRow.value = response.meta.from ?? 1
   } catch {
     // Toasted by useApi.
   } finally {
@@ -61,6 +64,7 @@ function transactionDate(revenue: Revenue): string {
 }
 
 const columns = computed<TableColumn<Revenue>[]>(() => [
+  { id: 'rowNumber', header: t('common.rowNumber'), cell: ({ row }) => h('span', { class: 'text-muted tabular-nums' }, firstRow.value + row.index) },
   { accessorKey: 'source', header: t('revenues.fields.source') },
   { id: 'category', header: t('fields.category') },
   { accessorKey: 'status', header: t('fields.status') },

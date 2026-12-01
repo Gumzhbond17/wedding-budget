@@ -20,6 +20,7 @@ final class CreateWedding
         return DB::transaction(function () use ($user, $attributes): Wedding {
             $wedding = $user->weddings()->create($attributes);
             $wedding->createDefaultCategories();
+            $wedding->createDefaultGuestGroups();
 
             return $wedding;
         });

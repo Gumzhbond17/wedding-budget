@@ -5,6 +5,7 @@
   },
   "common": {
     "actions": "Actions",
+    "rowNumber": "No.",
     "cancel": "Cancel",
     "clearDate": "Clear date",
     "pickDate": "Pick a date",
@@ -63,7 +64,9 @@
     "from": "{field} from",
     "to": "{field} to",
     "clear": "Clear filters",
-    "noMatch": "Nothing matches these filters"
+    "noMatch": "Nothing matches these filters",
+    "perPage": "Rows per page",
+    "range": "{from}–{to} of {total}"
   },
   "records": {
     "deleteDescription": "It is removed from lists and totals. It stays in the history, so its category still counts as in use."
@@ -77,6 +80,11 @@
     "neighbors": "Neighbors",
     "other": "Other"
   },
+  "weddingSide": {
+    "groom": "Groom's side",
+    "bride": "Bride's side",
+    "none": "Side not specified"
+  },
   "giftEnvelopes": {
     "title": "Gift envelopes",
     "help": "Money guests gave in their invitation card, in {currency}. Counted as received revenue; lower any expected \"Guest Gifts\" estimate so it is not counted twice.",
@@ -89,23 +97,32 @@
     "deleteDescription": "It is removed from the list and from revenue totals.",
     "search": "Search by name",
     "allGroups": "All groups",
+    "allSides": "Both sides",
+    "noGroup": "Not specified",
+    "draft": "Draft",
+    "draftsToComplete": "No drafts | 1 draft to complete | {count} drafts to complete",
+    "showAll": "Show all envelopes",
     "sortLabel": "Sort",
+    "sortAscending": "Ascending: oldest, A–Z, smallest first",
+    "sortDescending": "Descending: newest, Z–A, largest first",
     "sort": {
-      "created_at": "Newest first",
-      "full_name": "Name A–Z",
-      "amount": "Largest amount",
-      "received_date": "Latest received"
+      "created_at": "Date entered",
+      "full_name": "Name",
+      "amount": "Amount",
+      "received_date": "Received date"
     },
     "totalCount": "No envelopes | 1 envelope | {count} envelopes",
     "fields": {
       "fullName": "Full name",
       "group": "Group",
+      "side": "Side",
       "description": "Description"
     },
     "form": {
       "createTitle": "New gift envelope",
       "editTitle": "Edit gift envelope",
       "amountHint": "In {currency}",
+      "draftHelp": "Only the name is required. Without an amount or a date it is saved as a draft and not counted until completed.",
       "saveAndAdd": "Save and add another"
     }
   },
@@ -332,13 +349,19 @@
     "revenues": "Export revenues",
     "expenses": "Export expenses",
     "giftEnvelopes": "Export envelopes",
-    "done": "Export downloaded"
+    "excel": "Excel (.xlsx)",
+    "pdf": "PDF",
+    "done": "Export downloaded",
+    "previewOpened": "PDF opened in a new tab",
+    "preparing": "Preparing PDF…",
+    "download": "Download"
   },
   "settings": {
     "title": "Settings",
     "categories": "Categories",
     "exchangeRates": "Exchange rates",
-    "payers": "Payers"
+    "payers": "Payers",
+    "guestGroups": "Guest groups"
   },
   "categories": {
     "expense": "Expenses",
@@ -453,6 +476,7 @@
     "netHelp": "Revenue received minus expenses paid in the period.",
     "expensesByCategory": "Expenses by category",
     "revenueByCategory": "Revenue by category",
+    "envelopesBySide": "Gift envelopes by side",
     "envelopesByGroup": "Gift envelopes by guest group",
     "noExpenses": "No payments in this period.",
     "noRevenue": "No revenue received in this period.",
@@ -462,6 +486,24 @@
     "total": "Total",
     "sharesNote": "Revenue and envelope shares are of all money received (envelopes included); expense shares are of all money paid. Each share is rounded, so a section may add up to 99.99–100.01%.",
     "expensesByPayer": "Expenses by payer"
+  },
+  "guestGroups": {
+    "manage": "Manage groups",
+    "add": "Add group",
+    "createTitle": "New guest group",
+    "editTitle": "Rename guest group",
+    "name": "Name",
+    "namePlaceholder": "e.g. Classmates, Groom's colleagues",
+    "renameHelp": "Every envelope and report line follows the new name.",
+    "description": "Who gave the gift envelopes. Envelopes refer to a group, so totals add up per group even if you rename it later.",
+    "empty": "No guest groups yet",
+    "emptyDescription": "Add groups such as family, friends or colleagues to sort the envelopes.",
+    "saved": "Group saved",
+    "deleted": "Group deleted",
+    "deleteTitle": "Delete \"{name}\"?",
+    "deleteDescription": "Only a group without envelopes can be deleted.",
+    "inUse": "\"{name}\" still has envelopes, including deleted ones. Move them to another group first.",
+    "envelopesCount": "No envelopes | {count} envelope | {count} envelopes"
   },
   "payers": {
     "none": "Not specified",

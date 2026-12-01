@@ -3,8 +3,8 @@ import type { Report, ResourceResponse } from '~/types/api'
 
 /**
  * Revenue and expense report of actual money: received revenue (gift envelopes included) and
- * paid expenses over an optional period, broken down by category, guest group and payer
- * type. The period lives in the URL (?date_from=&date_to=), so a reload or a shared link
+ * paid expenses over an optional period, broken down by category, envelope side (groom's or
+ * bride's), guest group and payer type. The period lives in the URL (?date_from=&date_to=), so a reload or a shared link
  * shows the same report. Every amount is summed by the API in the base currency.
  */
 definePageMeta({
@@ -18,6 +18,7 @@ const route = useRoute()
 const router = useRouter()
 const api = useApi()
 const categoryName = useCategoryName()
+const groupName = useGuestGroupName()
 const { weddingId, wedding } = useCurrentWedding()
 const { exporting, exportCsv } = useCsvExport(weddingId)
 
@@ -87,7 +88,18 @@ const revenueRows = computed(() => (report.value?.revenue_by_category ?? []).map
   key: row.id, label: categoryName(row.name), count: row.count, amount: row.amount, share: row.share_percent
 })))
 const envelopeRows = computed(() => (report.value?.gift_envelopes_by_group ?? []).map(row => ({
-  key: row.group, label: t(`guestGroup.${row.group}`), count: row.count, amount: row.amount, share: row.share_percent
+  key: row.id ?? NO_GROUP,
+  label: groupName(row.name),
+  count: row.count,
+  amount: row.amount,
+  share: row.share_percent
+})))
+const envelopeSideRows = computed(() => (report.value?.gift_envelopes_by_side ?? []).map(row => ({
+  key: row.side ?? NO_SIDE,
+  label: t(sideLabelKey(row.side)),
+  count: row.count,
+  amount: row.amount,
+  share: row.share_percent
 })))
 const expenseRows = computed(() => (report.value?.expenses_by_category ?? []).map(row => ({
   key: row.id, label: categoryName(row.name), count: row.count, amount: row.amount, share: row.share_percent
@@ -244,6 +256,13 @@ function print(): void {
           icon="i-lucide-hand-coins"
           :rows="revenueRows"
           :empty="$t('report.noRevenue')"
+        />
+        <ReportBreakdown
+          :title="$t('report.envelopesBySide')"
+          icon="i-lucide-heart-handshake"
+          :rows="envelopeSideRows"
+          :empty="$t('report.noEnvelopes')"
+          :total="report.totals.gift_envelopes"
         />
         <ReportBreakdown
           :title="$t('report.envelopesByGroup')"

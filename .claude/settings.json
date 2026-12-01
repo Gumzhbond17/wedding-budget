@@ -3,7 +3,46 @@
     "allow": [
       "PowerShell($d = \"C:\\\\Users\\\\THIPPH~1.P\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\819a39eb5af3031e\\\\3d71e69a-c01f-45ae-a300-7a8b9cf21b48\\\\scratchpad\"; node \"$d\\\\e2e-datepicker.mjs\" $d lo)",
       "PowerShell($d = \"C:\\\\Users\\\\THIPPH~1.P\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\819a39eb5af3031e\\\\3d71e69a-c01f-45ae-a300-7a8b9cf21b48\\\\scratchpad\"; Remove-Item -Recurse -Force \"$d\\\\chrome-profile\" -Confirm:$false; node \"$d\\\\e2e-datepicker.mjs\" $d lo)",
-      "PowerShell(pnpm exec eslint . ; \"eslint: $LASTEXITCODE\"; pnpm exec nuxt typecheck 2>$null | Out-Null; \"typecheck: $LASTEXITCODE\"; pnpm exec vitest run 2>$null | Select-String 'Tests '; \"vitest: $LASTEXITCODE\"; Remove-Item -Recurse -Force \"C:\\\\Users\\\\THIPPH~1.P\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\819a39eb5af3031e\\\\3d71e69a-c01f-45ae-a300-7a8b9cf21b48\\\\scratchpad\\\\chrome-profile\" -Confirm:$false)"
+      "PowerShell(pnpm exec eslint . ; \"eslint: $LASTEXITCODE\"; pnpm exec nuxt typecheck 2>$null | Out-Null; \"typecheck: $LASTEXITCODE\"; pnpm exec vitest run 2>$null | Select-String 'Tests '; \"vitest: $LASTEXITCODE\"; Remove-Item -Recurse -Force \"C:\\\\Users\\\\THIPPH~1.P\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\819a39eb5af3031e\\\\3d71e69a-c01f-45ae-a300-7a8b9cf21b48\\\\scratchpad\\\\chrome-profile\" -Confirm:$false)",
+      "Bash(pnpm exec *)",
+      "Bash(/c/Users/thipphavanh.p/.config/herd/bin/php85/php.exe vendor/bin/pest --compact --parallel)",
+      "Bash(pnpm add *)",
+      "Bash(node -e \"console.log\\(JSON.stringify\\(require\\('./node_modules/photoswipe/package.json'\\).exports,null,1\\)\\)\")",
+      "Bash(/c/Users/thipphavanh.p/.config/herd/bin/php85/php.exe vendor/bin/pest tests/Feature/Services/DashboardSummaryServiceTest.php tests/Feature/Http/DashboardApiTest.php)",
+      "Bash(node -e \"const j=require\\('./i18n/locales/lo.json'\\);console.log\\(JSON.stringify\\(j.dashboard.cards,null,1\\)\\);console.log\\(JSON.stringify\\(j.dashboard.perCurrency\\)\\)\")",
+      "Bash(awk '{print $2}')",
+      "Bash(echo \"eslint exit $?\")",
+      "Bash(/c/Users/thipphavanh.p/.config/herd/bin/php85/php.exe vendor/bin/pest --compact tests/Feature/Http/ExpenseApiTest.php)",
+      "Bash(node -e \"const p=require\\('./node_modules/sweetalert2/package.json'\\);console.log\\(p.version,p.main,p.module,JSON.stringify\\(p.exports\\)\\)\")",
+      "Bash(grep -o \"theme[^,]\\\\{0,60\\\\}\" node_modules/sweetalert2/sweetalert2.d.ts)",
+      "Bash(grep -o \"data-swal2-theme[^;]\\\\{0,40\\\\}\" node_modules/sweetalert2/dist/sweetalert2.css)",
+      "Bash(node -e \"const j=require\\('./i18n/locales/en.json'\\);console.log\\(JSON.stringify\\(j.common\\)\\)\")",
+      "Bash(echo \"eslint $?\")",
+      "Bash(/c/Users/thipphavanh.p/.config/herd/bin/php85/php.exe artisan *)",
+      "Bash(grep -v \"^use\\\\|^$\")",
+      "Bash(grep -v \"^$\")",
+      "Bash(grep -n 'return $payment->setRelation\\('\\\\''expense'\\\\'', $expense\\);' app/Actions/Expenses/ManageExpensePayment.php)",
+      "Bash(grep -c '\\\\\\\\' app/Actions/Payers/ListPayers.php)",
+      "Bash(sed -i \"s/{ id: 'paidBy', header: t\\('payments.fields.paidBy'\\) },/{ id: 'paidBy', header: t\\('payments.fields.payer'\\) },/; s/{{ \\\\$t\\('payments.fields.paidBy'\\) }}/{{ \\\\$t\\('payments.fields.payer'\\) }}/\" \"app/pages/weddings/[weddingId]/expenses/index.vue\"; grep -n \"ExpenseFormModal\" -A 7 \"app/pages/weddings/[weddingId]/expenses/index.vue\"; grep -n \"paidBy'\\)\\\\|payments.fields.payer\" \"app/pages/weddings/[weddingId]/expenses/index.vue\")",
+      "Bash(git commit *)",
+      "Bash(git rm *)",
+      "Bash(grep -rn \"GuestGroup::\\\\|Enums\\\\\\\\\\\\\\\\GuestGroup\" app database routes tests)",
+      "Bash(grep -v \"Models\\\\\\\\\\\\\\\\GuestGroup\\\\|GuestGroup::factory\\\\|GuestGroup::DEFAULT\")",
+      "PowerShell(cd backend; & \"$env:USERPROFILE\\\\.config\\\\herd\\\\bin\\\\php85\\\\php.exe\" vendor/bin/pint --dirty --format agent; & \"$env:USERPROFILE\\\\.config\\\\herd\\\\bin\\\\php85\\\\php.exe\" artisan test --compact tests/Feature/Http/GiftEnvelopeApiTest.php)",
+      "PowerShell(cd c:\\\\Users\\\\thipphavanh.p\\\\Herd\\\\wedding-budget\\\\backend; & \"$env:USERPROFILE\\\\.config\\\\herd\\\\bin\\\\php85\\\\php.exe\" \\(Get-Command composer\\).Source require mpdf/mpdf openspout/openspout --no-interaction 2>&1 | Select-Object -Last 15)",
+      "PowerShell(cd c:\\\\Users\\\\thipphavanh.p\\\\Herd\\\\wedding-budget\\\\backend; $c = Join-Path \\(Split-Path \\(Get-Command composer\\).Source\\) composer.phar; & \"$env:USERPROFILE\\\\.config\\\\herd\\\\bin\\\\php85\\\\php.exe\" $c require mpdf/mpdf openspout/openspout --no-interaction 2>&1 | Select-Object -Last 15)",
+      "PowerShell($php = \"$env:USERPROFILE\\\\.config\\\\herd\\\\bin\\\\php85\\\\php.exe\"; & $php vendor/bin/pint --dirty --format agent; & $php artisan test --compact tests/Feature/Http/ExportApiTest.php tests/Feature/Http/IdorTest.php)",
+      "PowerShell($php = \"$env:USERPROFILE\\\\.config\\\\herd\\\\bin\\\\php85\\\\php.exe\"; & $php artisan test --compact tests/Feature/Http/ExportApiTest.php)",
+      "PowerShell($php = \"$env:USERPROFILE\\\\.config\\\\herd\\\\bin\\\\php85\\\\php.exe\"; & $php vendor/bin/pint --dirty --format agent; & $php artisan test --compact tests/Feature/Http/ExportApiTest.php)",
+      "PowerShell(cd ..\\\\backend; $php = \"$env:USERPROFILE\\\\.config\\\\herd\\\\bin\\\\php85\\\\php.exe\"; & $php vendor/bin/pint --dirty --format agent; & $php artisan test --compact --parallel 2>&1 | Select-Object -Last 5)",
+      "PowerShell($php = \"$env:USERPROFILE\\\\.config\\\\herd\\\\bin\\\\php85\\\\php.exe\"; & $php artisan test --compact --parallel 2>&1 | Select-Object -Last 3)",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\\\\n\" http://localhost:8000/up)",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\\\\n\" http://localhost:3000/login)",
+      "Bash(grep -n \"columns \\\\`ລະຫັດ\\\\` \\(id\\)\" docs/business-rules.md)",
+      "Bash(xargs grep -n \"sort\")"
+    ],
+    "additionalDirectories": [
+      "c:\\Users\\thipphavanh.p\\Herd\\wedding-budget\\frontend\\app\\pages\\weddings\\[weddingId]\\expenses"
     ]
   }
 }

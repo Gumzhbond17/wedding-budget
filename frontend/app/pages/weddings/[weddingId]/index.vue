@@ -32,6 +32,31 @@ watch([dashboard, active], ([value, isActive]) => {
 })
 
 const summary = computed(() => dashboard.value?.summary)
+
+/**
+ * Gift envelopes within received revenue, then their split by side (groom's, bride's; not
+ * specified only when there is some), shown only once envelopes exist.
+ */
+const revenueRows = computed(() => {
+  const value = summary.value
+
+  if (!value) {
+    return []
+  }
+
+  const rows = [{ label: t('dashboard.giftEnvelopesIncluded'), money: value.revenue.gift_envelopes }]
+
+  if (!isZero(value.revenue.gift_envelopes)) {
+    for (const side of SIDE_OPTIONS) {
+      const money = value.gift_envelopes_by_side[side]
+      if (side !== NO_SIDE || !isZero(money)) {
+        rows.push({ label: `· ${t(sideLabelKey(side))}`, money })
+      }
+    }
+  }
+
+  return rows
+})
 </script>
 
 <template>
@@ -113,7 +138,7 @@ const summary = computed(() => dashboard.value?.summary)
           :title="$t('dashboard.cards.revenue')"
           icon="i-lucide-hand-coins"
           :money="summary.revenue.received"
-          :rows="[{ label: $t('dashboard.giftEnvelopesIncluded'), money: summary.revenue.gift_envelopes }]"
+          :rows="revenueRows"
           :description="$t('dashboard.cards.revenueReceivedHelp')"
         />
 

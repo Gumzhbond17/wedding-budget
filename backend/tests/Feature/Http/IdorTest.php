@@ -34,6 +34,10 @@ function weddingScopedEndpoints(): array
         ['POST', 'v1.weddings.payers.store', $wedding],
         ['PUT', 'v1.weddings.payers.update', ['wedding', 'payer']],
         ['DELETE', 'v1.weddings.payers.destroy', ['wedding', 'payer']],
+        ['GET', 'v1.weddings.guest-groups.index', $wedding],
+        ['POST', 'v1.weddings.guest-groups.store', $wedding],
+        ['PUT', 'v1.weddings.guest-groups.update', ['wedding', 'guestGroup']],
+        ['DELETE', 'v1.weddings.guest-groups.destroy', ['wedding', 'guestGroup']],
         ['GET', 'v1.weddings.exchange-rates.index', $wedding],
         ['POST', 'v1.weddings.exchange-rates.store', $wedding],
         ['PUT', 'v1.weddings.exchange-rates.update', ['wedding', 'exchangeRate']],
@@ -43,6 +47,7 @@ function weddingScopedEndpoints(): array
         ['GET', 'v1.weddings.revenues.show', ['wedding', 'revenue']],
         ['PUT', 'v1.weddings.revenues.update', ['wedding', 'revenue']],
         ['DELETE', 'v1.weddings.revenues.destroy', ['wedding', 'revenue']],
+        // No ?format: a 404/401 here also proves authorization runs before the format check.
         ['GET', 'v1.weddings.exports.gift-envelopes', $wedding],
         ['GET', 'v1.weddings.gift-envelopes.index', $wedding],
         ['POST', 'v1.weddings.gift-envelopes.store', $wedding],

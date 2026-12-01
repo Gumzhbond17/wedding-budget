@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest'
 import en from '../../i18n/locales/en.json'
 import lo from '../../i18n/locales/lo.json'
 import { DEFAULT_CATEGORY_KEYS } from '../../app/composables/useCategoryName'
-import { GUEST_GROUPS } from '../../app/utils/guestGroups'
+import { DEFAULT_GUEST_GROUP_KEYS } from '../../app/utils/guestGroups'
+import { SIDE_OPTIONS, sideLabelKey } from '../../app/utils/weddingSides'
 
 /*
  * Every translation key the app uses must exist in en.json (the fallback for every
@@ -72,6 +73,19 @@ describe('translation keys', () => {
     expect(Object.keys(lookup(en, 'categoryNames') as object).sort()).toEqual(Object.values(DEFAULT_CATEGORY_KEYS).sort())
   })
 
+  it('translates exactly the default guest groups the backend seeds', () => {
+    // The display lookup matches stored names, so it must follow GuestGroup::DEFAULT_NAMES.
+    const modelSource = readFileSync(fileURLToPath(new URL('../../../backend/app/Models/GuestGroup.php', import.meta.url)), 'utf8')
+    const block = modelSource.match(/DEFAULT_NAMES = \[([^\]]+)\]/)![1]!
+    const seeded = [...block.matchAll(/"([^"]+)"|'([^']+)'/g)].map(match => (match[1] ?? match[2])!).sort()
+
+    expect(seeded).toHaveLength(7)
+    expect(Object.keys(DEFAULT_GUEST_GROUP_KEYS).sort()).toEqual(seeded)
+    // English shows the stored name unchanged.
+    expect(Object.entries(DEFAULT_GUEST_GROUP_KEYS).every(([name, key]) => lookup(en, `guestGroup.${key}`) === name)).toBe(true)
+    expect(Object.keys(lookup(en, 'guestGroup') as object).sort()).toEqual(Object.values(DEFAULT_GUEST_GROUP_KEYS).sort())
+  })
+
   it.each([...staticKeys].sort())('en.json has "%s"', (key) => {
     expect(typeof lookup(en, key)).toBe('string')
   })
@@ -88,7 +102,10 @@ describe('translation keys', () => {
     expect(Object.keys(lookup(en, 'status') as object).sort())
       .toEqual(['booked', 'cancelled', 'expected', 'paid', 'partially_paid', 'planned', 'received'])
     expect(Object.keys(lookup(en, 'paymentMethod') as object).sort()).toEqual(['bank_transfer', 'cash', 'none', 'other'])
-    expect(Object.keys(lookup(en, 'guestGroup') as object).sort()).toEqual([...GUEST_GROUPS].sort())
+    // sideLabelKey(): every WEDDING_SIDES value plus NO_SIDE (built by the helper, so not seen
+    // by the dynamic-prefix scan above).
+    expect(Object.keys(lookup(en, 'weddingSide') as object).sort()).toEqual([...SIDE_OPTIONS].sort())
+    expect(SIDE_OPTIONS.every(side => typeof lookup(en, sideLabelKey(side)) === 'string')).toBe(true)
   })
 
   // Top-level keys starting with "_" are file metadata (JSON has no comments), e.g. the draft note.

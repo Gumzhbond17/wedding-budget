@@ -2,11 +2,13 @@
 
 namespace App\Services;
 
+use App\Actions\GiftEnvelopes\GiftEnvelopeListCriteria;
 use App\Enums\BudgetHealth;
 use App\Enums\CategoryType;
 use App\Enums\Currency;
 use App\Enums\ExpenseStatus;
 use App\Enums\RevenueStatus;
+use App\Enums\WeddingSide;
 use App\Models\Expense;
 use App\Models\ExpensePayment;
 use App\Models\Wedding;
@@ -24,7 +26,9 @@ use Illuminate\Support\Facades\DB;
  * the short list of upcoming payments. PHP only adds up the few aggregated rows, with BCMath.
  *
  * Gift envelopes count as received revenue in the base currency (totals, per-currency row of
- * the base currency, cash flow); summary.revenue.gift_envelopes shows their part of it.
+ * the base currency, cash flow); summary.revenue.gift_envelopes shows their part of it, and
+ * summary.gift_envelopes_by_side splits that part into groom / bride / none.
+ * Draft envelopes (no amount or no date) are left out everywhere.
  *
  * Cancelled expenses (docs/business-rules.md): their payments are real cash out (a forfeited
  * deposit), so for a cancelled expense the estimated, actual and committed figures all equal
@@ -73,6 +77,15 @@ final class DashboardSummaryService
         // Already part of received (and total); listed apart so the dashboard can show it.
         $revenue['gift_envelopes'] = $this->sum($revenues->where('kind', self::KIND_ENVELOPE), 'base_amount');
 
+        // Split of gift_envelopes by side; the three always add up to it.
+        $envelopeSides = [];
+        foreach ([...array_column(WeddingSide::cases(), 'value'), null] as $side) {
+            $envelopeSides[$side ?? GiftEnvelopeListCriteria::SIDE_NONE] = $this->sum(
+                $revenues->where('kind', self::KIND_ENVELOPE)->where('side', $side),
+                'base_amount',
+            );
+        }
+
         $expenseTotals = [];
         foreach (['estimated', 'actual', 'paid', 'committed'] as $measure) {
             $expenseTotals[$measure] = $this->sum($expenses, "base_{$measure}");
@@ -87,6 +100,7 @@ final class DashboardSummaryService
             'summary' => [
                 'budget_target' => $wedding->budget_target,
                 'revenue' => $revenue,
+                'gift_envelopes_by_side' => $envelopeSides,
                 'expenses' => $expenseTotals,
                 'remaining_budget' => (string) ($budgetTarget - new Number($expenseTotals['actual'])),
                 'net_cash_position' => (string) (new Number($revenue['received']) - new Number($expenseTotals['paid'])),
@@ -112,17 +126,20 @@ final class DashboardSummaryService
      * these rows as one more (base currency, received) group, in the same query. The kind
      * column tells them apart, so the envelope total can also be shown on its own.
      *
-     * @return Collection<int, object{kind: string, currency: string, status: string, amount: ?string, base_amount: ?string}>
+     * @return Collection<int, object{kind: string, side: ?string, currency: string, status: string, amount: ?string, base_amount: ?string}>
      */
     private function revenueTotals(Wedding $wedding): Collection
     {
-        $envelopes = $wedding->giftEnvelopes()->toBase()
-            ->selectRaw('? AS kind, ? AS currency, ? AS status, SUM(amount) AS amount, SUM(amount) AS base_amount', [
+        // Drafts (no amount or no date) count nowhere.
+        // One row per side (groom, bride, not specified), so the side split costs no query.
+        $envelopes = $wedding->giftEnvelopes()->counted()->toBase()
+            ->selectRaw('? AS kind, side, ? AS currency, ? AS status, SUM(amount) AS amount, SUM(amount) AS base_amount', [
                 self::KIND_ENVELOPE, $wedding->base_currency->value, RevenueStatus::Received->value,
-            ]);
+            ])
+            ->groupBy('side');
 
         return $wedding->revenues()->toBase()
-            ->selectRaw('? AS kind', [self::KIND_REVENUE])
+            ->selectRaw('? AS kind, NULL AS side', [self::KIND_REVENUE])
             ->addSelect('currency', 'status')
             ->selectRaw('SUM(amount) AS amount, SUM(base_amount) AS base_amount')
             ->groupBy('currency', 'status')
@@ -298,8 +315,8 @@ final class DashboardSummaryService
             ->where('status', RevenueStatus::Received->value)
             ->selectRaw("DATE_FORMAT(received_date, '%Y-%m') AS month, base_amount AS inflow, {$zero} AS outflow");
 
-        // Envelope amounts are already in the base currency.
-        $envelopeInflows = $wedding->giftEnvelopes()->toBase()
+        // Envelope amounts are already in the base currency; drafts have no month or no amount.
+        $envelopeInflows = $wedding->giftEnvelopes()->counted()->toBase()
             ->selectRaw("DATE_FORMAT(received_date, '%Y-%m') AS month, amount AS inflow, {$zero} AS outflow");
 
         $outflows = ExpensePayment::query()->toBase()

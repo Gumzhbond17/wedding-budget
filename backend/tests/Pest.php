@@ -6,6 +6,7 @@ use App\Models\ExchangeRate;
 use App\Models\Expense;
 use App\Models\ExpensePayment;
 use App\Models\GiftEnvelope;
+use App\Models\GuestGroup;
 use App\Models\Payer;
 use App\Models\Revenue;
 use App\Models\User;
@@ -13,6 +14,8 @@ use App\Models\Wedding;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
+use OpenSpout\Common\Entity\Row;
+use OpenSpout\Reader\XLSX\Reader as XlsxReader;
 use Tests\TestCase;
 
 /*
@@ -65,7 +68,12 @@ function seedWeddingGraph(string $currency = 'LAK', ?string $receiptPath = null)
         'wedding_id' => $wedding, 'category_id' => $revenueCategory, 'source' => 'Parents', 'amount' => '50000000.00',
         'currency' => 'LAK', 'exchange_rate' => '1', 'base_amount' => '50000000.00', 'created_at' => $now,
     ]);
-    DB::table('gift_envelopes')->insert([envelopeRow($wedding), [...envelopeRow($wedding), 'deleted_at' => $now]]);
+    // Guest groups are RESTRICT parents of envelopes, trashed ones included.
+    $group = DB::table('guest_groups')->insertGetId(['wedding_id' => $wedding, 'name' => 'Friends', 'created_at' => $now]);
+    DB::table('gift_envelopes')->insert([
+        [...envelopeRow($wedding), 'guest_group_id' => $group],
+        [...envelopeRow($wedding), 'guest_group_id' => $group, 'deleted_at' => $now],
+    ]);
     // Payers are RESTRICT parents of payments: the delete must remove payments first.
     $payer = DB::table('payers')->insertGetId(['wedding_id' => $wedding, 'name' => 'Groom', 'created_at' => $now]);
     $expense = DB::table('expenses')->insertGetId(expenseRow($wedding, $expenseCategory, $currency));
@@ -98,7 +106,7 @@ function expenseRow(int $wedding, int $category, string $currency = 'LAK'): arra
 function envelopeRow(int $wedding): array
 {
     return [
-        'wedding_id' => $wedding, 'full_name' => 'Bounmy Sengdara', 'amount' => '500000.00', 'guest_group' => 'friends',
+        'wedding_id' => $wedding, 'full_name' => 'Bounmy Sengdara', 'amount' => '500000.00', 'guest_group_id' => null,
         'received_date' => '2026-11-10', 'deleted_at' => null, 'created_at' => now(),
     ];
 }
@@ -125,6 +133,7 @@ function weddingRowCounts(int $wedding): array
         'weddings' => DB::table('weddings')->where('id', $wedding)->count(),
         'categories' => DB::table('categories')->where('wedding_id', $wedding)->count(),
         'payers' => DB::table('payers')->where('wedding_id', $wedding)->count(),
+        'guest_groups' => DB::table('guest_groups')->where('wedding_id', $wedding)->count(),
         'exchange_rates' => DB::table('exchange_rates')->where('wedding_id', $wedding)->count(),
         'revenues' => DB::table('revenues')->where('wedding_id', $wedding)->count(),
         'gift_envelopes' => DB::table('gift_envelopes')->where('wedding_id', $wedding)->count(),
@@ -154,6 +163,58 @@ function csvRows(TestResponse $response): array
 }
 
 /**
+ * Rows of the first sheet of an XLSX file, read back with OpenSpout.
+ *
+ * @return list<Row>
+ */
+function xlsxRows(string $content): array
+{
+    $path = tempnam(sys_get_temp_dir(), 'xlsx');
+    file_put_contents($path, $content);
+
+    $reader = new XlsxReader;
+    $reader->open($path);
+    $rows = [];
+
+    foreach ($reader->getSheetIterator() as $sheet) {
+        foreach ($sheet->getRowIterator() as $row) {
+            $rows[] = $row;
+        }
+        break;
+    }
+
+    $reader->close();
+    unlink($path);
+
+    return $rows;
+}
+
+/**
+ * The raw XML of the first sheet of an XLSX file.
+ */
+function xlsxSheetXml(string $content): string
+{
+    return xlsxPart($content, 'xl/worksheets/sheet1.xml');
+}
+
+/**
+ * One XML part of an XLSX file, e.g. xl/styles.xml (fonts) or xl/workbook.xml (sheet names).
+ */
+function xlsxPart(string $content, string $part): string
+{
+    $path = tempnam(sys_get_temp_dir(), 'xlsx');
+    file_put_contents($path, $content);
+
+    $zip = new ZipArchive;
+    $zip->open($path);
+    $xml = (string) $zip->getFromName($part);
+    $zip->close();
+    unlink($path);
+
+    return $xml;
+}
+
+/**
  * A wedding owned by $user with one of every nested resource, including a payment with a
  * receipt path. Records are created through factories; the receipts disk should be faked.
  *
@@ -173,6 +234,7 @@ function weddingGraphFor(User $user): array
         'payer' => $payer,
         'exchangeRate' => ExchangeRate::factory()->for($wedding)->create(),
         'revenue' => Revenue::factory()->for($wedding)->create(),
+        'guestGroup' => GuestGroup::factory()->for($wedding)->create(),
         'giftEnvelope' => GiftEnvelope::factory()->for($wedding)->create(),
         'expense' => $expense,
         'payment' => $payment,

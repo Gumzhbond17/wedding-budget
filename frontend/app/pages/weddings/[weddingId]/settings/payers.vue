@@ -128,11 +128,15 @@ async function askDelete(payer: Payer): Promise<void> {
     >
       <ul class="divide-y divide-default">
         <li
-          v-for="payer in payers"
+          v-for="(payer, index) in payers"
           :key="payer.id"
           class="flex items-center justify-between gap-3 px-4 py-3 sm:px-6"
         >
-          <div class="min-w-0">
+          <span
+            class="w-6 shrink-0 text-end text-sm text-muted tabular-nums"
+            :aria-label="$t('common.rowNumber')"
+          >{{ index + 1 }}</span>
+          <div class="min-w-0 flex-1">
             <p class="font-medium break-words text-highlighted">
               {{ payer.name }}
             </p>

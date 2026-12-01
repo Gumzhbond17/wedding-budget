@@ -31,6 +31,46 @@ export function fileNameFromDisposition(header: string | null): string | null {
 }
 
 /**
+ * Shows a PDF in a tab opened beforehand (window.open must run in the click itself, or popup
+ * blockers stop it; the fetch happens after). The tab shows the browser's PDF viewer in a
+ * frame under a bar with a Download button: a bare blob: URL would save under a random UUID
+ * name, while the button saves under the API's file name.
+ *
+ * Built with DOM calls only, never HTML strings: the file name comes from a response header.
+ * The object URL is not revoked: the viewer and the button read it as long as the tab is open,
+ * and the browser frees it when this app's page unloads.
+ */
+export function previewPdf(preview: Window, blob: Blob, fileName: string, downloadLabel: string): void {
+  const url = URL.createObjectURL(blob)
+  const doc = preview.document
+  doc.title = fileName
+
+  const style = doc.createElement('style')
+  style.textContent = 'html,body{margin:0;height:100%;font-family:system-ui,sans-serif}'
+    + 'body{display:flex;flex-direction:column;background:#525659}'
+    + 'header{display:flex;align-items:center;gap:12px;padding:8px 16px;background:#18181b;color:#fafafa}'
+    + 'header span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}'
+    + 'a{padding:6px 14px;border-radius:6px;background:#22c55e;color:#052e16;font-weight:600;font-size:14px;text-decoration:none}'
+    + 'iframe{flex:1;border:0;width:100%}'
+  doc.head.append(style)
+
+  const header = doc.createElement('header')
+  const name = doc.createElement('span')
+  name.textContent = fileName
+  const link = doc.createElement('a')
+  link.href = url
+  link.download = fileName
+  link.textContent = downloadLabel
+  header.append(name, link)
+
+  const frame = doc.createElement('iframe')
+  frame.src = url
+  frame.title = fileName
+
+  doc.body.replaceChildren(header, frame)
+}
+
+/**
  * Hands a Blob to the browser as a download. The object URL is revoked on the next tick:
  * the click has started the download by then, and the Blob would otherwise stay in memory.
  */

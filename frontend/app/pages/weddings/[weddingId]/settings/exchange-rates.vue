@@ -148,10 +148,14 @@ async function askDelete(rate: ExchangeRate): Promise<void> {
     >
       <ul class="divide-y divide-default">
         <li
-          v-for="rate in rates"
+          v-for="(rate, index) in rates"
           :key="rate.id"
           class="flex items-center gap-3 px-4 py-3"
         >
+          <span
+            class="w-6 shrink-0 text-end text-sm text-muted tabular-nums"
+            :aria-label="$t('common.rowNumber')"
+          >{{ index + 1 }}</span>
           <div class="min-w-0 flex-1">
             <p class="font-medium text-highlighted tabular-nums">
               {{ $t('rates.pair', { from: rate.from_currency, rate: formatRate(rate.rate, rate.to_currency) }) }}

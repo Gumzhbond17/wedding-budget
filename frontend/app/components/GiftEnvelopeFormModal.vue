@@ -1,20 +1,31 @@
 <script setup lang="ts">
 import * as z from 'zod'
 import type { FormSubmitEvent } from '@nuxt/ui'
-import type { GiftEnvelope, GuestGroup, ResourceResponse } from '~/types/api'
+import type { GiftEnvelope, GuestGroup, ResourceResponse, WeddingSide } from '~/types/api'
 
 /**
  * Create or edit a gift envelope. The amount is always in the wedding's base currency, so
  * there is no currency picker and no rate preview.
  *
- * Envelopes are entered in batches after the wedding: "Save and add another" keeps the group
- * and date, clears the rest and stays open, so a stack of cards is typed without reopening.
+ * Envelopes are entered in batches after the wedding: "Save and add another" keeps the group,
+ * side and date, clears the rest and stays open, so a stack of cards is typed without reopening.
+ *
+ * The side (groom's or bride's) is separate from the group, so "Friends" can be on either side.
+ *
+ * Only the name is required. An envelope saved without an amount or a date is a draft: it is
+ * listed with a badge and counts in no total until completed (docs/business-rules.md).
  */
 const props = defineProps<{
   weddingId: number
   envelope: GiftEnvelope | null
   /** Date suggested for a new envelope (the wedding day, else today). */
   defaultDate: string
+  /** The wedding's guest groups (Settings), in order. */
+  groups: GuestGroup[]
+  /** Group suggested for a new envelope: the last one used, else none. */
+  defaultGroupId: number | null
+  /** Side suggested for a new envelope: the last one used, else not specified. */
+  defaultSide: WeddingSide | null
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
@@ -22,30 +33,44 @@ const emit = defineEmits<{ saved: [envelope: GiftEnvelope] }>()
 
 const { t } = useI18n()
 const api = useApi()
+const groupName = useGuestGroupName()
 const weddings = useWeddingsStore()
 const base = computed(() => weddings.baseCurrency)
 
 interface EnvelopeFormState {
   full_name: string
+  /** Empty: not entered yet. */
   amount: string
-  guest_group: GuestGroup
+  /** Group id as a string, or NO_GROUP (selects cannot hold an empty value). */
+  guest_group_id: string
+  /** 'groom' | 'bride', or NO_SIDE (radio groups cannot hold an empty value). */
+  side: SideOption
+  /** Empty: not entered yet. */
   received_date: string
   notes: string
 }
 
 const state = reactive<EnvelopeFormState>(blank())
 
+function groupValue(id: number | null | undefined): string {
+  return id == null ? NO_GROUP : String(id)
+}
+
 function blank(): EnvelopeFormState {
-  return { full_name: '', amount: '', guest_group: 'friends', received_date: props.defaultDate, notes: '' }
+  return { full_name: '', amount: '', guest_group_id: groupValue(props.defaultGroupId), side: props.defaultSide ?? NO_SIDE, received_date: props.defaultDate, notes: '' }
 }
 
 const schema = computed(() => z.object({
   full_name: z.string().trim().min(1, t('validation.required')).max(150, t('validation.max', { max: 150 })),
+  // Empty is allowed (a draft); a typed amount must still be above zero.
   amount: z.string()
-    .regex(amountPattern(base.value), t('validation.money'))
-    .refine(value => /[1-9]/.test(value), t('validation.positive')),
-  guest_group: z.enum(GUEST_GROUPS as [GuestGroup, ...GuestGroup[]]),
-  received_date: z.string().min(1, t('validation.required')),
+    .refine(value => value === '' || amountPattern(base.value).test(value), t('validation.money'))
+    .refine(value => value === '' || /[1-9]/.test(value), t('validation.positive')),
+  // The API checks that the group belongs to this wedding.
+  guest_group_id: z.string(),
+  // Only radio values can be picked; the API checks the code too.
+  side: z.string(),
+  received_date: z.string(),
   notes: z.string().max(5000, t('validation.max', { max: 5000 }))
 }))
 
@@ -57,7 +82,12 @@ const submitting = ref(false)
 /** Set by the "Save and add another" button just before it submits the form. */
 let addAnother = false
 
-const groupItems = computed(() => GUEST_GROUPS.map(value => ({ value, label: t(`guestGroup.${value}`) })))
+const groupItems = computed(() => [
+  ...props.groups.map(group => ({ value: String(group.id), label: groupName(group.name) })),
+  { value: NO_GROUP, label: groupName(null) }
+])
+
+const sideItems = computed(() => SIDE_OPTIONS.map(side => ({ value: side, label: t(sideLabelKey(side)) })))
 
 watch(open, (isOpen) => {
   if (!isOpen) {
@@ -68,9 +98,10 @@ watch(open, (isOpen) => {
   Object.assign(state, envelope
     ? {
         full_name: envelope.full_name,
-        amount: envelope.amount.amount,
-        guest_group: envelope.guest_group,
-        received_date: envelope.received_date,
+        amount: envelope.amount?.amount ?? '',
+        guest_group_id: groupValue(envelope.guest_group_id),
+        side: envelope.side ?? NO_SIDE,
+        received_date: envelope.received_date ?? '',
         notes: envelope.notes ?? ''
       }
     : blank())
@@ -88,9 +119,10 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
   const data = event.data
   const payload = {
     full_name: data.full_name,
-    amount: data.amount,
-    guest_group: data.guest_group,
-    received_date: data.received_date,
+    amount: data.amount || null,
+    guest_group_id: data.guest_group_id === NO_GROUP ? null : Number(data.guest_group_id),
+    side: data.side === NO_SIDE ? null : data.side,
+    received_date: data.received_date || null,
     notes: data.notes || null
   }
 
@@ -150,8 +182,8 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
         <UFormField
           :label="$t('fields.amount')"
           :hint="$t('giftEnvelopes.form.amountHint', { currency: base })"
+          :help="$t('giftEnvelopes.form.draftHelp')"
           name="amount"
-          required
         >
           <MoneyInput
             v-model="state.amount"
@@ -159,14 +191,34 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
           />
         </UFormField>
 
+        <UFormField
+          :label="$t('giftEnvelopes.fields.side')"
+          name="side"
+        >
+          <URadioGroup
+            v-model="state.side"
+            :items="sideItems"
+            orientation="horizontal"
+            variant="card"
+            :ui="{ fieldset: 'flex-wrap gap-2' }"
+          />
+        </UFormField>
+
         <div class="grid gap-4 sm:grid-cols-2">
           <UFormField
             :label="$t('giftEnvelopes.fields.group')"
-            name="guest_group"
-            required
+            name="guest_group_id"
           >
+            <template #hint>
+              <ULink
+                :to="`/weddings/${weddingId}/settings/guest-groups`"
+                class="text-xs"
+              >
+                {{ $t('guestGroups.manage') }}
+              </ULink>
+            </template>
             <USelect
-              v-model="state.guest_group"
+              v-model="state.guest_group_id"
               :items="groupItems"
               class="w-full"
             />
@@ -175,9 +227,11 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
           <UFormField
             :label="$t('revenues.fields.receivedDate')"
             name="received_date"
-            required
           >
-            <DateInput v-model="state.received_date" />
+            <DateInput
+              v-model="state.received_date"
+              clearable
+            />
           </UFormField>
         </div>
 

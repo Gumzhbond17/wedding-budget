@@ -175,10 +175,14 @@ async function askDelete(category: Category): Promise<void> {
     >
       <ul class="divide-y divide-default">
         <li
-          v-for="category in visible"
+          v-for="(category, index) in visible"
           :key="category.id"
           class="flex items-center gap-3 px-4 py-3"
         >
+          <span
+            class="w-6 shrink-0 text-end text-sm text-muted tabular-nums"
+            :aria-label="$t('common.rowNumber')"
+          >{{ index + 1 }}</span>
           <div class="min-w-0 flex-1">
             <p class="truncate font-medium text-highlighted">
               {{ categoryName(category.name) }}

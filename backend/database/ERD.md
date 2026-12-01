@@ -16,6 +16,14 @@ erDiagram
     expenses ||--o{ expense_payments : "paid by (same currency)"
     weddings ||--o{ payers : "who pays (Settings)"
     payers ||--o{ expense_payments : "made by"
+    weddings ||--o{ guest_groups : "who gives (Settings)"
+    guest_groups ||--o{ gift_envelopes : "groups (same wedding)"
+
+    guest_groups {
+        bigint id PK
+        bigint wedding_id FK "RESTRICT, deleted by DeleteWedding, defaults copied on wedding create"
+        varchar name "100, unique per wedding"
+    }
 
     payers {
         bigint id PK
@@ -80,9 +88,10 @@ erDiagram
         bigint id PK
         bigint wedding_id FK
         varchar full_name
-        decimal amount "20,2 base currency, > 0"
-        varchar guest_group "groom_family|bride_family|relatives|friends|colleagues|neighbors|other"
-        date received_date
+        decimal amount "20,2 base currency, > 0, nullable = draft"
+        bigint guest_group_id FK "RESTRICT, nullable = not specified"
+        varchar side "groom | bride, nullable = not specified"
+        date received_date "nullable = draft"
         text notes "nullable"
         timestamp deleted_at "soft delete"
     }

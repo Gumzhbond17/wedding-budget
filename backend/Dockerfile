@@ -15,8 +15,9 @@ FROM php:${PHP_VERSION}-fpm-alpine AS base
 COPY --from=mlocati/php-extension-installer:2 /usr/bin/install-php-extensions /usr/local/bin/
 
 # bcmath: BcMath\Number for all money math; pdo_mysql: MySQL; intl: Laravel's Number/locale
-# helpers; opcache: compiled code cache. fcgi: cgi-fcgi for the php-fpm healthcheck.
-RUN install-php-extensions bcmath intl pdo_mysql opcache \
+# helpers; opcache: compiled code cache; gd: mPDF (PDF export); zip: OpenSpout (XLSX export).
+# fcgi: cgi-fcgi for the php-fpm healthcheck.
+RUN install-php-extensions bcmath intl pdo_mysql opcache gd zip \
     && apk add --no-cache fcgi \
     && mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
 
@@ -47,7 +48,7 @@ FROM base AS app
 COPY --from=vendor /var/www/html /var/www/html
 RUN rm -f .env .env.* \
     && mkdir -p storage/app/private/receipts \
-        storage/framework/cache/data storage/framework/sessions storage/framework/views \
+        storage/framework/cache/data storage/framework/cache/mpdf storage/framework/sessions storage/framework/views \
         storage/logs bootstrap/cache \
     && chown -R www-data:www-data storage bootstrap/cache
 

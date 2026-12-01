@@ -28,6 +28,8 @@ const list = useListQuery({ defaultSort: '-created_at', sortable: ['base_paid_am
 const expenses = ref<Expense[]>([])
 const total = ref(0)
 const perPage = ref(25)
+/** Number of the first row on this page (the API's meta.from), so numbering runs on across pages. */
+const firstRow = ref(1)
 const loading = ref(true)
 
 async function load(): Promise<void> {
@@ -38,6 +40,7 @@ async function load(): Promise<void> {
     expenses.value = response.data
     total.value = response.meta.total
     perPage.value = response.meta.per_page
+    firstRow.value = response.meta.from ?? 1
   } catch {
     // Toasted by useApi.
   } finally {
@@ -83,6 +86,7 @@ function detailLink(expense: Expense): string {
 const end = (label: string) => () => h('span', { class: 'block text-end' }, label)
 
 const columns = computed<TableColumn<Expense>[]>(() => [
+  { id: 'rowNumber', header: t('common.rowNumber'), cell: ({ row }) => h('span', { class: 'text-muted tabular-nums' }, firstRow.value + row.index) },
   { accessorKey: 'description', header: t('expenses.fields.description') },
   { id: 'category', header: t('fields.category') },
   { id: 'paidDate', header: t('payments.fields.paidDate') },

@@ -32,22 +32,31 @@ class GiftEnvelopeController extends Controller implements HasMiddleware
     }
 
     /**
-     * The page plus meta.summary: count and total per guest group for the whole wedding.
+     * The page plus meta.summary: count and total per guest group and per side for the whole
+     * wedding, the number of drafts, and the envelopes with no group yet.
      */
     public function index(ListGiftEnvelopesRequest $request, Wedding $wedding, ListGiftEnvelopes $envelopes, SummarizeGiftEnvelopes $summary): AnonymousResourceCollection
     {
         $totals = $summary->handle($wedding);
         $money = fn (string $amount): array => ['amount' => $amount, 'currency' => $wedding->base_currency->value];
 
-        return GiftEnvelopeResource::collection($envelopes->handle($wedding, $request->criteria('-created_at')))
+        return GiftEnvelopeResource::collection($envelopes->handle($wedding, $request->criteria(ListGiftEnvelopesRequest::DEFAULT_SORT)))
             ->additional(['meta' => ['summary' => [
                 'count' => $totals['count'],
+                'drafts' => $totals['drafts'],
                 'total' => $money($totals['total']),
+                'ungrouped' => ['count' => $totals['ungrouped']['count'], 'total' => $money($totals['ungrouped']['total'])],
                 'groups' => array_map(fn (array $group): array => [
-                    'guest_group' => $group['guest_group']->value,
+                    'id' => $group['id'],
+                    'name' => $group['name'],
                     'count' => $group['count'],
                     'total' => $money($group['total']),
                 ], $totals['groups']),
+                // groom, bride, and none (side not specified), always all three.
+                'sides' => array_map(fn (array $side): array => [
+                    'count' => $side['count'],
+                    'total' => $money($side['total']),
+                ], $totals['sides']),
             ]]]);
     }
 
@@ -55,17 +64,17 @@ class GiftEnvelopeController extends Controller implements HasMiddleware
     {
         $envelope = $envelopes->create($wedding, $request->validated());
 
-        return GiftEnvelopeResource::make($envelope)->response()->setStatusCode(201);
+        return GiftEnvelopeResource::make($envelope->load('guestGroup'))->response()->setStatusCode(201);
     }
 
     public function show(Wedding $wedding, GiftEnvelope $giftEnvelope): GiftEnvelopeResource
     {
-        return GiftEnvelopeResource::make($giftEnvelope);
+        return GiftEnvelopeResource::make($giftEnvelope->load('guestGroup'));
     }
 
     public function update(UpdateGiftEnvelopeRequest $request, Wedding $wedding, GiftEnvelope $giftEnvelope, ManageGiftEnvelope $envelopes): GiftEnvelopeResource
     {
-        return GiftEnvelopeResource::make($envelopes->update($giftEnvelope, $request->validated()));
+        return GiftEnvelopeResource::make($envelopes->update($giftEnvelope, $request->validated())->load('guestGroup'));
     }
 
     /**

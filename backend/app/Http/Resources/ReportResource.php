@@ -31,6 +31,7 @@ class ReportResource extends JsonResource
             'totals' => array_map($money, $this->resource['totals']),
             'revenue_by_category' => $rows($this->resource['revenue_by_category']),
             'gift_envelopes_by_group' => $rows($this->resource['gift_envelopes_by_group']),
+            'gift_envelopes_by_side' => $rows($this->resource['gift_envelopes_by_side']),
             'expenses_by_category' => $rows($this->resource['expenses_by_category']),
             'expenses_by_payer' => $rows($this->resource['expenses_by_payer']),
         ];

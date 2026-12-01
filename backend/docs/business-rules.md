@@ -101,12 +101,51 @@ Money guests put in their invitation card envelope, one row per guest
 Added as an approved exception to the MVP "no guests" scope: gift records only, no guest list,
 RSVP or seating.
 
-- Fields: `full_name`, `amount` (> 0), `guest_group`, `received_date` (required), `notes`.
+- Fields: `full_name` (required), `amount` (empty or > 0), `guest_group_id`, `received_date`, `notes`;
+  all but the name are optional (decided 2026-11-24), so a stack of cards can be typed by name
+  first and completed later.
+- **One envelope per full name per wedding** (decided 2026-11-25): a second envelope with the
+  same `full_name` is refused with a 422 on `full_name`, on create and on rename. The name is
+  whitespace-squished before the check and stored that way; the comparison follows the column's
+  case-insensitive collation. Soft-deleted envelopes do not count, and other weddings do not count.
+  Enforced in the Form Requests only (no unique index), so rows saved before this rule stay as
+  they are until edited.
+- **Drafts**: an envelope with no `amount` or no `received_date` (`is_draft` in the API,
+  `GiftEnvelope::counted()` / `drafts()` scopes) counts in no total: not the dashboard, cash flow,
+  report or summary totals. A date is needed too because an envelope counted in received but
+  missing from the monthly cash flow would make the cumulative stop matching net cash position.
+  Summary counts include drafts (`meta.summary.drafts` says how many). A missing group does not
+  make a draft: the envelope counts, under "not specified" (`meta.summary.ungrouped`, report row
+  with `id` and `name` null).
 - **Always in the wedding's `base_currency`**: no currency, rate or `base_amount` columns, so there
   is no snapshot. Any envelope (soft-deleted included) locks `base_currency`, like revenues and
   expenses.
-- `guest_group` is a fixed list (`App\Enums\GuestGroup`): `groom_family`, `bride_family`,
-  `relatives`, `friends`, `colleagues`, `neighbors`, `other`.
+- **Guest groups** are a per-wedding list managed in Settings (decided 2026-11-24, replacing the
+  fixed `GuestGroup` enum): `/api/v1/weddings/{wedding}/guest-groups`, like payers. New weddings
+  get `GuestGroup::DEFAULT_NAMES` (Groom's family, Bride's family, Relatives, Friends,
+  Colleagues, Neighbors, Other) as editable rows, in English; the frontend translates them while
+  unrenamed, like default categories. Existing weddings got the same rows by migration, each
+  envelope keeping its former group.
+  - Names are unique per wedding (case-insensitive). Envelopes reference a group by id, so a
+    rename keeps every envelope, summary and report line.
+  - Delete is refused (409 `guest_group_in_use`) while any envelope, trashed ones included, uses
+    the group; the RESTRICT foreign key is the check. Nothing is moved silently.
+  - An envelope may only use a group of its own wedding (validation; another wedding's id is
+    refused like an unknown one).
+- **Side** (decided 2026-11-30): `side` is `groom`, `bride` or null ("not specified"),
+  `App\Enums\WeddingSide`. A field of its own, separate from the guest group, so one group
+  (e.g. Friends) can hold envelopes of both sides. Existing envelopes were not guessed from their
+  group name: they start with no side, and the default groups "Groom's family" / "Bride's family"
+  stay as they are. A missing side does not make a draft.
+  - Reported per side in: the list's `meta.summary.sides` (`groom`, `bride`, `none`, always all
+    three; counts include drafts, totals do not); the report's `gift_envelopes_by_side` (only
+    sides with envelopes in the period, `side` null = not specified, share of revenue received,
+    like the group rows); the dashboard's `summary.gift_envelopes_by_side` (`groom`, `bride`,
+    `none`, adding up to `revenue.gift_envelopes`); the XLSX/PDF exports (`Side` column; PDF
+    subtotals per side under the total).
+  - The per-group and per-side sections come from one `GROUP BY (group, side)` folded both ways,
+    so they always add up to the same envelope total and the report and dashboard keep their
+    fixed query counts.
 - **Counted as received revenue** on the dashboard: in `revenue.received` and `revenue.total`, in the
   base currency's per-currency `received` row, and in the cash-flow inflow by `received_date`, so
   net cash position and the gaps include them. `revenue.gift_envelopes` shows their part of received.
@@ -114,12 +153,43 @@ RSVP or seating.
 - An expected "Guest Gifts" revenue is an estimate. Once envelopes are recorded, the user lowers or
   deletes that estimate; it is never reduced automatically, so it would otherwise count twice in
   `revenue.total` and the funding gap.
-- The list (`?search=&guest_group=&date_from=&date_to=&sort=&per_page=`) returns `meta.summary`:
-  count and total per guest group for the whole wedding, every group listed, filters not applied.
+- The list (`?search=&guest_group_id=&side=&draft=&date_from=&date_to=&sort=&per_page=`; `side`
+  is `groom`, `bride` or `none`; `draft=1` drafts only, `draft=0` complete only) returns `meta.summary`: count and total per guest group
+  for the whole wedding, every group of the wedding listed in Settings order, filters not applied.
   Search matches any part of the full name; `%` and `_` match literally.
 - Soft deleted; trashed envelopes are excluded from every total and export.
-- CSV export: `GET /api/v1/weddings/{wedding}/exports/gift-envelopes`, same rules as the other
-  exports, with the amount in the base currency.
+- Export (decided 2026-11-25, replacing CSV): `GET /api/v1/weddings/{wedding}/exports/gift-envelopes?format=xlsx|pdf`
+  (`format` required), same authorization, rate limit, file naming and soft-delete rules as the
+  CSV exports, amounts in the base currency, whole wedding (list filters not applied).
+  - **Order and numbering** (decided 2026-11-30): optional `sort` takes the list's values
+    (default `created_at`, oldest first: the order envelopes were entered, decided 2026-11-30); the frontend sends the list's current sort. Rows
+    are numbered 1, 2, 3… in that order, like the list's "No." column. The database id is not
+    exported (it does not count from 1 and has gaps).
+  - **Font** (decided 2026-11-30, replacing Google Sans in the XLSX and Dhyana in the PDF):
+    both files use **Phetsarath OT**, the official Lao font the app shows. The backend keeps TTF
+    copies (Regular, Bold, Italic, BoldItalic) in `resources/fonts/phetsarath-ot` with the OFL
+    licence: mPDF cannot read the frontend's woff2 files, and the backend never reads the
+    frontend's folder.
+  - **XLSX** (OpenSpout, streamed), **entirely in Lao and set in Phetsarath OT** (decided
+    2026-11-30), whatever the app language; text in `lang/lo/exports.php`. Sheet `ຊອງຂອງຂວັນ`;
+    columns `ລຳດັບ` (row number), `ຊື່ ແລະ ນາມສະກຸນ`, `ກຸ່ມແຂກ` (a default group in Lao, a renamed or
+    custom one as typed), `ຝ່າຍ` (`ຝ່າຍເຈົ້າບ່າວ` / `ຝ່າຍເຈົ້າສາວ`), `ໄດ້ຮັບວັນທີ` (date cell,
+    shown `dd/mm/yyyy`), `ຈຳນວນເງິນ (<base>)` (number cell, display format `#,##0` for
+    0-decimal currencies, else `#,##0.00`; an amount over 15 significant digits is written as
+    text so Excel cannot alter it), `ລາຍລະອຽດ`, `ສະບັບຮ່າງ` (`ແມ່ນ`/`ບໍ່`). Missing details are
+    empty cells. Text is always written as a string cell, never a formula, so no `'` prefix is
+    needed. Every cell style names Phetsarath OT (OpenSpout does not merge a style with its
+    fallback, so a style without the name would be Arial). An XLSX cannot embed a font: Excel
+    shows Phetsarath OT where it is installed and substitutes another font elsewhere.
+  - **PDF** (mPDF, A4), **entirely in Lao** (decided 2026-11-30, text in `lang/lo/exports.php`):
+    columns `ລຳດັບ`, `ຊື່ ແລະ ນາມສະກຸນ` (drafts tagged `ສະບັບຮ່າງ`), `ຈຳນວນເງິນ (<base>)`,
+    `ກຸ່ມແຂກ` (a default group in Lao, as in the XLSX), `ຝ່າຍ`; date and notes are left out (the
+    XLSX has them). Then the total of counted envelopes, how many drafts were left out, and
+    the subtotal per side (`ຝ່າຍເຈົ້າບ່າວ`, `ຝ່າຍເຈົ້າສາວ`, `ບໍ່ໄດ້ລະບຸຝ່າຍ`). Amounts are the stored value with thousands separators, never
+    rounded; for a 0-decimal currency a `.00` fraction is dropped (a non-zero one is kept). The
+    PDF embeds Phetsarath OT as its default font and for every Lao run (OpenType shaping on);
+    text in another script (Thai, Chinese) still falls back to an mPDF font that has its glyphs.
+    Lao dictionary line-breaking is off (it showed gaps between syllables). All user text is HTML-escaped.
 
 ## Dashboard
 

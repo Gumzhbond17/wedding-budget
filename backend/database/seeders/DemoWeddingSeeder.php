@@ -11,9 +11,9 @@ use App\Actions\Weddings\CreateWedding;
 use App\Enums\CategoryType;
 use App\Enums\Currency;
 use App\Enums\ExpenseStatus;
-use App\Enums\GuestGroup;
 use App\Enums\PaymentMethod;
 use App\Enums\RevenueStatus;
+use App\Enums\WeddingSide;
 use App\Models\Category;
 use App\Models\User;
 use App\Models\Wedding;
@@ -64,18 +64,21 @@ class DemoWeddingSeeder extends Seeder
      */
     private function seedGiftEnvelopes(Wedding $wedding): void
     {
+        $groupIds = $wedding->guestGroups()->pluck('id', 'name');
+
         foreach ([
-            ['Bounmy Sengdara', '1000000.00', GuestGroup::GroomFamily, '2026-11-02', 'Uncle, working in Pakse'],
-            ['Khamla Inthavong', '500000.00', GuestGroup::BrideFamily, '2026-11-03', null],
-            ['Somphone Keola', '300000.00', GuestGroup::Friends, '2026-11-05', 'University friend'],
-            ['Vilay Chanthavong', '200000.00', GuestGroup::Colleagues, '2026-11-08', null],
-            ['Noy Phommavong', '2000000.00', GuestGroup::Relatives, '2026-11-10', 'Cousin, abroad on the day'],
-            ['Thongdy Sisouk', '150000.00', GuestGroup::Neighbors, '2026-11-12', null],
-        ] as [$name, $amount, $group, $date, $notes]) {
+            ['Bounmy Sengdara', '1000000.00', "Groom's family", WeddingSide::Groom, '2026-11-02', 'Uncle, working in Pakse'],
+            ['Khamla Inthavong', '500000.00', "Bride's family", WeddingSide::Bride, '2026-11-03', null],
+            ['Somphone Keola', '300000.00', 'Friends', WeddingSide::Groom, '2026-11-05', 'University friend'],
+            ['Vilay Chanthavong', '200000.00', 'Colleagues', WeddingSide::Bride, '2026-11-08', null],
+            ['Noy Phommavong', '2000000.00', 'Relatives', WeddingSide::Bride, '2026-11-10', 'Cousin, abroad on the day'],
+            ['Thongdy Sisouk', '150000.00', 'Neighbors', null, '2026-11-12', null],
+        ] as [$name, $amount, $group, $side, $date, $notes]) {
             $this->giftEnvelopes->create($wedding, [
                 'full_name' => $name,
                 'amount' => $amount,
-                'guest_group' => $group->value,
+                'guest_group_id' => $groupIds[$group],
+                'side' => $side,
                 'received_date' => $date,
                 'notes' => $notes,
             ]);

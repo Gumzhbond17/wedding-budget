@@ -1,15 +1,18 @@
 <?php
 
 use App\Enums\Currency;
-use App\Enums\GuestGroup;
+use App\Enums\WeddingSide;
 use App\Models\Category;
 use App\Models\Expense;
 use App\Models\ExpensePayment;
 use App\Models\GiftEnvelope;
+use App\Models\GuestGroup;
 use App\Models\Payer;
 use App\Models\Revenue;
 use App\Models\Wedding;
+use App\Services\GiftEnvelopeExporter;
 use App\Services\RecordsCsvExporter;
+use OpenSpout\Common\Entity\Row;
 
 beforeEach(fn () => $this->travelTo('2026-11-18 09:00'));
 
@@ -36,24 +39,117 @@ it('exports revenues with original amount, currency, rate and base amount', func
     ]);
 });
 
-it('exports gift envelopes in the base currency, escaping formulas', function () {
+it('exports gift envelopes in Lao and the base currency, escaping formulas', function () {
     $wedding = Wedding::factory()->create(['name' => 'Vanh & Noy']);
-    $envelope = GiftEnvelope::factory()->for($wedding)->create([
-        'full_name' => 'ທ້າວ ບຸນມີ', 'amount' => '500000.00', 'guest_group' => GuestGroup::Friends,
+    GiftEnvelope::factory()->for($wedding)->create([
+        'full_name' => 'ທ້າວ ບຸນມີ', 'amount' => '500000.00',
+        'guest_group_id' => GuestGroup::factory()->for($wedding)->create(['name' => 'Friends'])->id,
+        'side' => WeddingSide::Groom,
         'received_date' => '2027-02-20', 'notes' => '=HYPERLINK("x")',
+        'created_at' => now()->subDay(),
     ]);
+    GiftEnvelope::factory()->for($wedding)->draft()->create(['full_name' => 'Noy']);
     GiftEnvelope::factory()->for($wedding)->create()->delete();
     GiftEnvelope::factory()->create(); // another wedding
 
-    $response = $this->actingAs($wedding->user)->get(route('v1.weddings.exports.gift-envelopes', $wedding))
+    $response = $this->actingAs($wedding->user)->get(route('v1.weddings.exports.gift-envelopes', ['wedding' => $wedding, 'format' => 'xlsx']))
         ->assertOk()
-        ->assertHeader('Content-Disposition', "attachment; filename=vanh-noy-gift-envelopes-2026-11-18.csv; filename*=utf-8''Vanh-%26-Noy-gift-envelopes-2026-11-18.csv");
+        ->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        ->assertHeader('Content-Disposition', "attachment; filename=vanh-noy-gift-envelopes-2026-11-18.xlsx; filename*=utf-8''Vanh-%26-Noy-gift-envelopes-2026-11-18.xlsx")
+        ->assertHeader('Cache-Control', 'no-store, private');
 
-    expect(csvRows($response))->toBe([
-        ['ID', 'Full name', 'Guest group', 'Received date', 'Amount (LAK)', 'Notes'],
-        [(string) $envelope->id, 'ທ້າວ ບຸນມີ', 'friends', '2027-02-20', '500000.00', '\'=HYPERLINK("x")'],
-    ]);
+    $content = $response->streamedContent();
+
+    expect(array_map(fn (Row $row) => $row->toArray(), xlsxRows($content)))->toEqual([
+        ['ລຳດັບ', 'ຊື່ ແລະ ນາມສະກຸນ', 'ກຸ່ມແຂກ', 'ຝ່າຍ', 'ໄດ້ຮັບວັນທີ', 'ຈຳນວນເງິນ (LAK)', 'ລາຍລະອຽດ', 'ສະບັບຮ່າງ'],
+        // Numbered from 1, oldest first like the list (the first one entered a day earlier).
+        // "Friends" is a default group name, so it is shown in Lao.
+        [1, 'ທ້າວ ບຸນມີ', 'ໝູ່ເພື່ອນ', 'ຝ່າຍເຈົ້າບ່າວ', new DateTimeImmutable('2027-02-20 00:00:00'), 500000, '=HYPERLINK("x")', 'ບໍ່'],
+        [2, 'Noy', '', '', '', '', '', 'ແມ່ນ'],
+    ])
+        // Text that looks like a formula is stored as text (no <f> element), so Excel never runs
+        // it. Checked in the XML: OpenSpout's reader turns any "=..." string into a formula cell.
+        ->and(xlsxSheetXml($content))->not->toContain('<f>')
+        ->and(xlsxPart($content, 'xl/workbook.xml'))->toContain('name="ຊອງຂອງຂວັນ"');
+
+    // Every font of the file is Phetsarath OT (header bold included): no cell falls back to
+    // OpenSpout's Arial or Excel's Calibri.
+    preg_match_all('/<name val="([^"]+)"/', xlsxPart($content, 'xl/styles.xml'), $fonts);
+    expect($fonts[1])->not->toBeEmpty()
+        ->and(array_unique($fonts[1]))->toBe(['Phetsarath OT']);
 });
+
+it('exports a renamed or custom guest group exactly as typed', function () {
+    $wedding = Wedding::factory()->create();
+    GiftEnvelope::factory()->for($wedding)->create([
+        'guest_group_id' => GuestGroup::factory()->for($wedding)->create(['name' => 'ກຸ່ມ ມສ ໄຊເສດຖາ'])->id,
+    ]);
+
+    $content = $this->actingAs($wedding->user)
+        ->get(route('v1.weddings.exports.gift-envelopes', ['wedding' => $wedding, 'format' => 'xlsx']))
+        ->assertOk()->streamedContent();
+
+    expect(xlsxRows($content)[1]->toArray()[2])->toBe('ກຸ່ມ ມສ ໄຊເສດຖາ');
+});
+
+it('exports gift envelopes as a PDF with Lao names', function () {
+    $wedding = Wedding::factory()->create(['name' => 'ງານແຕ່ງ Vanh & Noy']);
+    GiftEnvelope::factory()->for($wedding)->create(['full_name' => 'ທ່ານ ກິດສະໜາ ໄຊບຸນນໍາ', 'notes' => '<b>bold</b>']);
+    GiftEnvelope::factory()->for($wedding)->draft()->create();
+
+    $response = $this->actingAs($wedding->user)->get(route('v1.weddings.exports.gift-envelopes', ['wedding' => $wedding, 'format' => 'pdf']))
+        ->assertOk()
+        ->assertHeader('Content-Type', 'application/pdf')
+        ->assertHeader('Content-Disposition', "attachment; filename=vanh-noy-gift-envelopes-2026-11-18.pdf; filename*=utf-8''%E0%BA%87%E0%BA%B2%E0%BA%99%E0%BB%81%E0%BA%95%E0%BB%88%E0%BA%87-Vanh-%26-Noy-gift-envelopes-2026-11-18.pdf");
+
+    // Lao and Latin text are both set in the embedded Phetsarath OT, never mPDF's Dhyana.
+    preg_match_all('#/BaseFont /[A-Z]+\+([^\s/]+)#', $response->getContent(), $fonts);
+    expect($response->getContent())->toStartWith('%PDF-')
+        ->and($fonts[1])->toContain('PhetsarathOT-Regular')
+        ->and($fonts[1])->not->toContain('Dhyana-Regular');
+});
+
+it('requires a known gift envelope export format', function (array $query) {
+    $wedding = Wedding::factory()->create();
+
+    $this->actingAs($wedding->user)->getJson(route('v1.weddings.exports.gift-envelopes', ['wedding' => $wedding, ...$query]))
+        ->assertUnprocessable()->assertJsonValidationErrors('format');
+})->with([
+    'missing' => [[]],
+    'csv' => [['format' => 'csv']],
+]);
+
+it('exports gift envelopes in the sort the list uses, numbered from 1', function () {
+    $wedding = Wedding::factory()->create();
+    foreach (['Chanh', 'Am', 'Bounmy'] as $name) {
+        GiftEnvelope::factory()->for($wedding)->create(['full_name' => $name]);
+    }
+
+    $content = $this->actingAs($wedding->user)
+        ->get(route('v1.weddings.exports.gift-envelopes', ['wedding' => $wedding, 'format' => 'xlsx', 'sort' => 'full_name']))
+        ->assertOk()->streamedContent();
+
+    expect(array_map(fn (Row $row) => array_slice($row->toArray(), 0, 2), array_slice(xlsxRows($content), 1)))
+        ->toEqual([[1, 'Am'], [2, 'Bounmy'], [3, 'Chanh']]);
+});
+
+it('rejects a gift envelope export sort the list does not offer', function () {
+    $wedding = Wedding::factory()->create();
+
+    $this->actingAs($wedding->user)
+        ->getJson(route('v1.weddings.exports.gift-envelopes', ['wedding' => $wedding, 'format' => 'xlsx', 'sort' => 'id; drop table users']))
+        ->assertUnprocessable()->assertJsonValidationErrors('sort');
+});
+
+it('formats PDF amounts with separators, never rounding', function (string $amount, Currency $currency, string $shown) {
+    expect(GiftEnvelopeExporter::formatAmount($amount, $currency))->toBe($shown);
+})->with([
+    'LAK whole' => ['1500000.00', Currency::LAK, '1,500,000'],
+    'LAK with kip cents kept' => ['1500000.50', Currency::LAK, '1,500,000.50'],
+    'USD' => ['1234.50', Currency::USD, '1,234.50'],
+    'small' => ['999.00', Currency::THB, '999.00'],
+    'largest' => ['999999999999999999.99', Currency::LAK, '999,999,999,999,999,999.99'],
+]);
 
 it('exports only expense payments, each with its original amount, rate and base amount', function () {
     $wedding = Wedding::factory()->create();

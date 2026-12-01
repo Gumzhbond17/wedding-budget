@@ -2,7 +2,7 @@
 import type { NavigationMenuItem } from '@nuxt/ui'
 
 /**
- * Settings of one wedding: categories, payers and exchange rates as child pages. The wedding
+ * Settings of one wedding: categories, payers, guest groups and exchange rates as child pages. The wedding
  * is resolved here once for all of them.
  */
 definePageMeta({
@@ -19,6 +19,7 @@ useHead({ title: () => t('settings.title') })
 const tabs = computed<NavigationMenuItem[]>(() => [
   { label: t('settings.categories'), icon: 'i-lucide-tags', to: `/weddings/${weddingId.value}/settings/categories` },
   { label: t('settings.payers'), icon: 'i-lucide-users', to: `/weddings/${weddingId.value}/settings/payers` },
+  { label: t('settings.guestGroups'), icon: 'i-lucide-mail', to: `/weddings/${weddingId.value}/settings/guest-groups` },
   { label: t('settings.exchangeRates'), icon: 'i-lucide-arrow-right-left', to: `/weddings/${weddingId.value}/settings/exchange-rates` }
 ])
 </script>

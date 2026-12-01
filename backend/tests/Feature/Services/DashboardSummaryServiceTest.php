@@ -24,6 +24,7 @@ it('computes the summary totals', function () {
             'budget_target' => '250000000.00',
             // Trashed revenue excluded.
             'revenue' => ['expected' => '50750000.00', 'received' => '143600000.00', 'total' => '194350000.00', 'gift_envelopes' => '0.00'],
+            'gift_envelopes_by_side' => ['groom' => '0.00', 'bride' => '0.00', 'none' => '0.00'],
             'expenses' => [
                 // Cancelled E4 counts only its 1,000,000 forfeited deposit; trashed E6 not at all.
                 'estimated' => '188075000.00',

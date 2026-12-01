@@ -8,12 +8,19 @@ namespace App\Actions\GiftEnvelopes;
  */
 final readonly class GiftEnvelopeListCriteria
 {
+    /** Side filter value for envelopes whose side is not specified (null side). */
+    public const string SIDE_NONE = 'none';
+
     /**
      * @param  'asc'|'desc'  $sortDirection
      */
     public function __construct(
         public ?string $search,
-        public ?string $guestGroup,
+        public ?int $guestGroupId,
+        /** A WeddingSide value, SIDE_NONE, or null for any side. */
+        public ?string $side,
+        /** true: drafts only, false: complete envelopes only, null: both. */
+        public ?bool $draft,
         public ?string $dateFrom,
         public ?string $dateTo,
         public string $sortColumn,

@@ -74,6 +74,14 @@ class Wedding extends Model
     }
 
     /**
+     * @return HasMany<GuestGroup, $this>
+     */
+    public function guestGroups(): HasMany
+    {
+        return $this->hasMany(GuestGroup::class)->chaperone();
+    }
+
+    /**
      * @return HasMany<ExchangeRate, $this>
      */
     public function exchangeRates(): HasMany
@@ -123,6 +131,16 @@ class Wedding extends Model
                 array_map(fn (string $name): array => ['type' => $type, 'name' => $name], $type->defaultNames()),
             );
         }
+    }
+
+    /**
+     * Copy the default guest group names into this wedding, in display order.
+     */
+    public function createDefaultGuestGroups(): void
+    {
+        $this->guestGroups()->createMany(
+            array_map(fn (string $name): array => ['name' => $name], GuestGroup::DEFAULT_NAMES),
+        );
     }
 
     /**

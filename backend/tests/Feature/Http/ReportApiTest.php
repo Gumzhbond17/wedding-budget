@@ -1,11 +1,12 @@
 <?php
 
 use App\Enums\Currency;
-use App\Enums\GuestGroup;
+use App\Enums\WeddingSide;
 use App\Models\Category;
 use App\Models\Expense;
 use App\Models\ExpensePayment;
 use App\Models\GiftEnvelope;
+use App\Models\GuestGroup;
 use App\Models\Payer;
 use App\Models\Revenue;
 use App\Models\Wedding;
@@ -31,9 +32,12 @@ function reportFixture(): Wedding
     Revenue::factory()->for($wedding)->for($family)->create(['amount' => '5000000.00', 'base_amount' => '5000000.00']); // expected
     Revenue::factory()->for($wedding)->for($savings)->received()->create(['amount' => '999.00', 'base_amount' => '999.00', 'received_date' => '2026-11-06'])->delete();
 
-    GiftEnvelope::factory()->for($wedding)->create(['guest_group' => GuestGroup::Friends, 'amount' => '500000.00', 'received_date' => '2026-11-15']);
-    GiftEnvelope::factory()->for($wedding)->create(['guest_group' => GuestGroup::Friends, 'amount' => '300000.00', 'received_date' => '2026-11-16']);
-    GiftEnvelope::factory()->for($wedding)->create(['guest_group' => GuestGroup::GroomFamily, 'amount' => '1000000.00', 'received_date' => '2026-11-16']);
+    $friends = GuestGroup::factory()->for($wedding)->create(['name' => 'Friends']);
+    $groomFamily = GuestGroup::factory()->for($wedding)->create(['name' => "Groom's family"]);
+    // Friends on both sides: one group line, two side lines.
+    GiftEnvelope::factory()->for($wedding)->create(['guest_group_id' => $friends->id, 'side' => WeddingSide::Groom, 'amount' => '500000.00', 'received_date' => '2026-11-15']);
+    GiftEnvelope::factory()->for($wedding)->create(['guest_group_id' => $friends->id, 'side' => WeddingSide::Bride, 'amount' => '300000.00', 'received_date' => '2026-11-16']);
+    GiftEnvelope::factory()->for($wedding)->create(['guest_group_id' => $groomFamily->id, 'side' => WeddingSide::Groom, 'amount' => '1000000.00', 'received_date' => '2026-11-16']);
     GiftEnvelope::factory()->for($wedding)->create(['amount' => '700000.00', 'received_date' => '2026-12-01']); // after
     GiftEnvelope::factory()->for($wedding)->create(['amount' => '600000.00', 'received_date' => '2026-11-16'])->delete();
 
@@ -64,6 +68,7 @@ it('reports received revenue and paid expenses of a period, by category and by p
     $wedding = reportFixture();
     $lak = fn (string $amount): array => ['amount' => $amount, 'currency' => 'LAK'];
     $payerId = fn (string $name): int => $wedding->payers()->where('name', $name)->value('id');
+    $groupId = fn (string $name): int => $wedding->guestGroups()->where('name', $name)->value('id');
 
     $this->actingAs($wedding->user)
         ->getJson(route('v1.weddings.report', ['wedding' => $wedding, 'date_from' => '2026-11-01', 'date_to' => '2026-11-30']))
@@ -81,8 +86,12 @@ it('reports received revenue and paid expenses of a period, by category and by p
             ['id' => $wedding->categories()->where('name', 'Personal Savings')->value('id'), 'name' => 'Personal Savings', 'amount' => $lak('2185000.00'), 'count' => 1, 'share_percent' => '15.62'],
         ])
         ->assertJsonPath('data.gift_envelopes_by_group', [
-            ['group' => 'groom_family', 'amount' => $lak('1000000.00'), 'count' => 1, 'share_percent' => '7.15'],
-            ['group' => 'friends', 'amount' => $lak('800000.00'), 'count' => 2, 'share_percent' => '5.72'],
+            ['id' => $groupId("Groom's family"), 'name' => "Groom's family", 'amount' => $lak('1000000.00'), 'count' => 1, 'share_percent' => '7.15'],
+            ['id' => $groupId('Friends'), 'name' => 'Friends', 'amount' => $lak('800000.00'), 'count' => 2, 'share_percent' => '5.72'],
+        ])
+        ->assertJsonPath('data.gift_envelopes_by_side', [
+            ['side' => 'groom', 'amount' => $lak('1500000.00'), 'count' => 2, 'share_percent' => '10.73'],
+            ['side' => 'bride', 'amount' => $lak('300000.00'), 'count' => 1, 'share_percent' => '2.15'],
         ])
         ->assertJsonPath('data.expenses_by_category.0.name', 'Venue')
         ->assertJsonPath('data.expenses_by_category.0.amount', $lak('25000000.00'))
@@ -172,5 +181,9 @@ it('exports the report as CSV with one row per breakdown line', function () {
             ['Expenses by payer', 'ແມ່ເຈົ້າບ່າວ', '1', '20000000.00', '71.43'],
             ['Expenses by payer', 'not_specified', '1', '5000000.00', '17.86'],
             ['Expenses by payer', 'ເຈົ້າສາວ', '1', '3000000.00', '10.71'],
+        ])
+        ->and(array_values(array_filter($rows, fn (array $row) => $row[0] === 'Gift envelopes by side')))->toBe([
+            ['Gift envelopes by side', 'groom', '2', '1500000.00', '10.73'],
+            ['Gift envelopes by side', 'bride', '1', '300000.00', '2.15'],
         ]);
 });

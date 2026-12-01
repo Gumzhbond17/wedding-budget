@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\V1\ExpensePaymentController;
 use App\Http\Controllers\Api\V1\ExpensePaymentReceiptController;
 use App\Http\Controllers\Api\V1\ExportController;
 use App\Http\Controllers\Api\V1\GiftEnvelopeController;
+use App\Http\Controllers\Api\V1\GuestGroupController;
 use App\Http\Controllers\Api\V1\PayerController;
 use App\Http\Controllers\Api\V1\ReceiptDownloadController;
 use App\Http\Controllers\Api\V1\ReportController;
@@ -68,6 +69,9 @@ Route::prefix('v1')->name('v1.')->group(function () {
         Route::scopeBindings()->group(function () {
             Route::apiResource('weddings.categories', CategoryController::class)->except('show');
             Route::apiResource('weddings.payers', PayerController::class)->except('show');
+            Route::apiResource('weddings.guest-groups', GuestGroupController::class)
+                ->except('show')
+                ->parameters(['guest-groups' => 'guestGroup']);
             Route::apiResource('weddings.exchange-rates', ExchangeRateController::class)
                 ->except('show')
                 ->parameters(['exchange-rates' => 'exchangeRate']);

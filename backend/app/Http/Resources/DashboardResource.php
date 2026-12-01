@@ -35,6 +35,7 @@ class DashboardResource extends JsonResource
             'summary' => [
                 'budget_target' => $money($summary['budget_target']),
                 'revenue' => array_map($money, $summary['revenue']),
+                'gift_envelopes_by_side' => array_map($money, $summary['gift_envelopes_by_side']),
                 'expenses' => array_map($money, $summary['expenses']),
                 'remaining_budget' => $money($summary['remaining_budget']),
                 'net_cash_position' => $money($summary['net_cash_position']),
