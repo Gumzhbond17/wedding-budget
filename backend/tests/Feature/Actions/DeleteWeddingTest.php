@@ -6,8 +6,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 it('deletes a wedding with all of its data, including soft-deleted records', function () {
-    Storage::fake('receipts');
-    Storage::disk('receipts')->put('payments/venue.pdf', 'receipt');
+    $receipts = Storage::fake('receipts');
+    $receipts->put('payments/venue.pdf', 'receipt');
     $ids = seedWeddingGraph(receiptPath: 'payments/venue.pdf');
     $other = seedWeddingGraph();
 
@@ -22,7 +22,7 @@ it('deletes a wedding with all of its data, including soft-deleted records', fun
         ->and(DB::table('users')->where('id', $ids['user'])->exists())->toBeTrue()
         ->and(weddingRowCounts($other['wedding'])['expense_payments'])->toBe(2);
 
-    Storage::disk('receipts')->assertMissing('payments/venue.pdf');
+    $receipts->assertMissing('payments/venue.pdf');
 });
 
 it('does nothing when the wedding was already deleted by another request', function () {

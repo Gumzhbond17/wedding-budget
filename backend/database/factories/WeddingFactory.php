@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Models\Wedding;
 use Database\Factories\Concerns\ConvertsToBaseAmount;
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Illuminate\Support\Arr;
 
 /**
  * @extends Factory<Wedding>
@@ -31,7 +32,7 @@ class WeddingFactory extends Factory
      */
     public function definition(): array
     {
-        [$first, $second] = fake()->randomElements(self::NAMES, 2);
+        [$first, $second] = Arr::random(self::NAMES, 2);
 
         return [
             'user_id' => User::factory(),

@@ -19,5 +19,9 @@
   "editor.codeActionsOnSave": {
     "source.fixAll.eslint": "explicit"
   },
-  "eslint.workingDirectories": ["./frontend"]
+  "eslint.workingDirectories": ["./frontend"],
+
+  // Spell checker: project terms (Lao font, MySQL engine, docs jargon); vendored font licenses are not ours to edit
+  "cSpell.words": ["enum", "InnoDB", "Kmhmu", "Phetsarath", "unrenamed"],
+  "cSpell.ignorePaths": ["**/OFL.txt"]
 }

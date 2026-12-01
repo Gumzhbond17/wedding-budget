@@ -168,7 +168,7 @@ RSVP or seating.
   - **Font** (decided 2026-11-30, replacing Google Sans in the XLSX and Dhyana in the PDF):
     both files use **Phetsarath OT**, the official Lao font the app shows. The backend keeps TTF
     copies (Regular, Bold, Italic, BoldItalic) in `resources/fonts/phetsarath-ot` with the OFL
-    licence: mPDF cannot read the frontend's woff2 files, and the backend never reads the
+    license: mPDF cannot read the frontend's woff2 files, and the backend never reads the
     frontend's folder.
   - **XLSX** (OpenSpout, streamed), **entirely in Lao and set in Phetsarath OT** (decided
     2026-11-30), whatever the app language; text in `lang/lo/exports.php`. Sheet `ຊອງຂອງຂວັນ`;
@@ -295,7 +295,7 @@ CSV at `/exports/report`), decided 2026-11-23. Actual money only, in the base cu
 - Deleting a wedding goes through `App\Actions\Weddings\DeleteWedding`, which removes
   everything it owns in one transaction and its receipt files after the commit.
 
-## Access and API behaviour
+## Access and API behavior
 
 - Every wedding-scoped request is authorized against the wedding owner (policies, run as
   controller middleware before validation). Another user's wedding, record, payment, rate or
