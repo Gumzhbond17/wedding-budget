@@ -16,6 +16,7 @@ function weddingScopedEndpoints(): array
     $wedding = ['wedding'];
     $expense = ['wedding', 'expense'];
     $payment = ['wedding', 'expense', 'payment'];
+    $receipt = ['wedding', 'expense', 'payment', 'receipt'];
 
     return [
         ['GET', 'v1.weddings.show', $wedding],
@@ -63,9 +64,9 @@ function weddingScopedEndpoints(): array
         ['POST', 'v1.weddings.expenses.payments.store', $expense],
         ['PUT', 'v1.weddings.expenses.payments.update', $payment],
         ['DELETE', 'v1.weddings.expenses.payments.destroy', $payment],
-        ['GET', 'v1.weddings.expenses.payments.receipt.show', $payment],
-        ['POST', 'v1.weddings.expenses.payments.receipt.store', $payment],
-        ['DELETE', 'v1.weddings.expenses.payments.receipt.destroy', $payment],
+        ['GET', 'v1.weddings.expenses.payments.receipts.show', $receipt],
+        ['POST', 'v1.weddings.expenses.payments.receipts.store', $payment],
+        ['DELETE', 'v1.weddings.expenses.payments.receipts.destroy', $receipt],
     ];
 }
 
@@ -90,7 +91,8 @@ it('answers 404 for another user\'s resources', function (string $method, string
     $mine = weddingGraphFor($me = User::factory()->create());
     $theirs = weddingGraphFor(User::factory()->create());
     $before = weddingRowCounts($theirs['wedding']->id);
-    $theirPayment = $theirs['payment']->only(['amount', 'receipt_path']);
+    $theirPayment = $theirs['payment']->only(['amount']);
+    $theirReceipts = $theirs['payment']->receipts()->pluck('path')->all();
 
     $url = route($route, collect($parameters)
         ->mapWithKeys(fn (string $name, int $i) => [$name => ($i < $from ? $mine : $theirs)[$name]])
@@ -104,7 +106,8 @@ it('answers 404 for another user\'s resources', function (string $method, string
         ->assertExactJson(['message' => 'Not found.']);
 
     expect(weddingRowCounts($theirs['wedding']->id))->toBe($before)
-        ->and($theirs['payment']->refresh()->only(['amount', 'receipt_path']))->toBe($theirPayment);
+        ->and($theirs['payment']->refresh()->only(['amount']))->toBe($theirPayment)
+        ->and($theirs['payment']->receipts()->pluck('path')->all())->toBe($theirReceipts);
 })->with('foreign references');
 
 it('gives a missing id the same 404 body as a foreign one', function () {

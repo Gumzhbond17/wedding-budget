@@ -5,6 +5,7 @@ namespace App\Actions\Expenses;
 use App\Exceptions\MissingExchangeRateException;
 use App\Models\Expense;
 use App\Models\ExpensePayment;
+use App\Models\ExpensePaymentReceipt;
 use App\Services\CurrencyConversionService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
@@ -26,6 +27,9 @@ use function Illuminate\Support\enum_value;
  */
 final class ManageExpensePayment
 {
+    /** Receipt files one payment may hold (decided 2026-12-01), e.g. one photo per invoice page. */
+    public const int MAX_RECEIPTS = 5;
+
     public function __construct(private readonly CurrencyConversionService $conversion) {}
 
     /**
@@ -48,8 +52,7 @@ final class ManageExpensePayment
 
             $expense->refreshPaymentTotals();
 
-            // The payer comes back with the payment, so the response can name who paid.
-            return $payment->setRelation('expense', $expense)->load('payer');
+            return $this->withRelations($payment, $expense);
         });
     }
 
@@ -82,15 +85,19 @@ final class ManageExpensePayment
 
             $expense->refreshPaymentTotals();
 
-            // The payer comes back with the payment, so the response can name who paid.
-            return $payment->setRelation('expense', $expense)->load('payer');
+            return $this->withRelations($payment, $expense);
         });
     }
 
     /**
-     * Store an uploaded receipt (already validated for MIME type and size) on the private disk,
-     * replacing any previous one. The file is written first under a random name; if the database
-     * update fails it is removed again, and the replaced file is deleted only after the commit.
+     * Add one uploaded receipt (already validated for MIME type and size) to the payment, up to
+     * MAX_RECEIPTS files. The file is written first under a random name; if the limit is reached
+     * or the database insert fails, it is removed again, so no orphan is left on the disk.
+     *
+     * The count is checked with the payment row locked, so two uploads racing for the last
+     * free slot cannot both win.
+     *
+     * @throws ValidationException when the payment already holds MAX_RECEIPTS files
      */
     public function attachReceipt(ExpensePayment $payment, UploadedFile $file): ExpensePayment
     {
@@ -103,76 +110,83 @@ final class ManageExpensePayment
         }
 
         try {
-            [$payment, $previousPath] = DB::transaction(function () use ($payment, $file, $path): array {
+            return DB::transaction(function () use ($payment, $file, $path): ExpensePayment {
                 $expense = $this->lockExpense($payment->expense_id);
                 $payment = ExpensePayment::query()->lockForUpdate()->findOrFail($payment->getKey());
-                $previousPath = $payment->receipt_path;
 
-                $payment->forceFill([
-                    'receipt_path' => $path,
+                if ($payment->receipts()->count() >= self::MAX_RECEIPTS) {
+                    throw ValidationException::withMessages([
+                        'receipt' => __('A payment can have at most :max receipt files.', ['max' => self::MAX_RECEIPTS]),
+                    ]);
+                }
+
+                $receipt = $payment->receipts()->make();
+                $receipt->forceFill([
+                    'path' => $path,
                     // Display name only; never used to build a path.
-                    'receipt_original_name' => mb_substr($file->getClientOriginalName(), 0, 255),
-                    'receipt_mime_type' => $file->getMimeType(),
-                    'receipt_size' => $file->getSize(),
+                    'original_name' => mb_substr($file->getClientOriginalName(), 0, 255),
+                    'mime_type' => $file->getMimeType(),
+                    'size' => $file->getSize(),
                 ])->save();
 
-                return [$payment->setRelation('expense', $expense), $previousPath];
+                return $this->withRelations($payment, $expense);
             });
         } catch (Throwable $exception) {
             $disk->delete($path);
 
             throw $exception;
         }
-
-        if ($previousPath !== null) {
-            $disk->delete($previousPath);
-        }
-
-        return $payment;
     }
 
-    public function removeReceipt(ExpensePayment $payment): ExpensePayment
+    /**
+     * Remove one receipt file. The row goes in the transaction, the file only after the commit.
+     */
+    public function removeReceipt(ExpensePaymentReceipt $receipt): ExpensePayment
     {
-        [$payment, $previousPath] = DB::transaction(function () use ($payment): array {
+        [$payment, $path] = DB::transaction(function () use ($receipt): array {
+            $payment = ExpensePayment::query()->findOrFail($receipt->expense_payment_id);
             $expense = $this->lockExpense($payment->expense_id);
             $payment = ExpensePayment::query()->lockForUpdate()->findOrFail($payment->getKey());
-            $previousPath = $payment->receipt_path;
 
-            $payment->forceFill([
-                'receipt_path' => null,
-                'receipt_original_name' => null,
-                'receipt_mime_type' => null,
-                'receipt_size' => null,
-            ])->save();
+            $receipt = $payment->receipts()->lockForUpdate()->findOrFail($receipt->getKey());
+            $receipt->delete();
 
-            return [$payment->setRelation('expense', $expense), $previousPath];
+            return [$this->withRelations($payment, $expense), $receipt->path];
         });
 
-        if ($previousPath !== null) {
-            Storage::disk('receipts')->delete($previousPath);
-        }
+        Storage::disk('receipts')->delete($path);
 
         return $payment;
     }
 
     public function delete(ExpensePayment $payment): void
     {
-        $receiptPath = DB::transaction(function () use ($payment): ?string {
+        $receiptPaths = DB::transaction(function () use ($payment): array {
             $expense = $this->lockExpense($payment->expense_id);
 
             $payment = ExpensePayment::query()->lockForUpdate()->findOrFail($payment->getKey());
-            $receiptPath = $payment->receipt_path;
+            $receiptPaths = $payment->receipts()->pluck('path')->all();
+            // Receipt rows go with it (cascading FK).
             $payment->delete();
 
             $expense->refreshPaymentTotals();
 
-            return $receiptPath;
+            return $receiptPaths;
         });
 
         // Only after the commit: a rolled-back transaction cannot bring a deleted file back.
-        if ($receiptPath !== null) {
-            Storage::disk('receipts')->delete($receiptPath);
+        if ($receiptPaths !== []) {
+            Storage::disk('receipts')->delete($receiptPaths);
         }
+    }
+
+    /**
+     * What every payment response shows: the expense (for the base currency), who paid and the
+     * receipt files.
+     */
+    private function withRelations(ExpensePayment $payment, Expense $expense): ExpensePayment
+    {
+        return $payment->setRelation('expense', $expense)->load(['payer', 'receipts']);
     }
 
     private function lockExpense(int $expenseId): Expense

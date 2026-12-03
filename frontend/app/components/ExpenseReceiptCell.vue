@@ -3,8 +3,8 @@ import type { Expense } from '~/types/api'
 
 /**
  * Proof of payment in the expense list. A quick-entry expense has one payment, whose receipt
- * is attached, opened (lightbox) or replaced right here. An expense paid in instalments has a
- * receipt per payment, so the cell links to its page instead.
+ * files are added, viewed (gallery) or removed right here. An expense paid in instalments has
+ * receipts per payment, so the cell links to its page instead.
  */
 const props = defineProps<{
   weddingId: number
@@ -15,7 +15,7 @@ const props = defineProps<{
 defineEmits<{ changed: [] }>()
 
 const payments = computed(() => props.expense.payments ?? [])
-const withReceipt = computed(() => payments.value.filter(payment => payment.receipt).length)
+const withReceipt = computed(() => payments.value.filter(payment => payment.receipts.length > 0).length)
 </script>
 
 <template>

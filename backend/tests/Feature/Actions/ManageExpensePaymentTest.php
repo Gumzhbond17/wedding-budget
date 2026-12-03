@@ -7,6 +7,7 @@ use App\Exceptions\MissingExchangeRateException;
 use App\Models\ExchangeRate;
 use App\Models\Expense;
 use App\Models\ExpensePayment;
+use App\Models\ExpensePaymentReceipt;
 use App\Models\Wedding;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\UploadedFile;
@@ -130,20 +131,21 @@ it('takes a new rate snapshot when the payment date changes', function () {
         ->base_amount->toBe('43700000.00');
 });
 
-it('deletes a payment with its receipt and recalculates the expense', function () {
+it('deletes a payment with all its receipts and recalculates the expense', function () {
     Storage::fake('receipts');
-    Storage::disk('receipts')->put('payments/deposit.pdf', 'receipt');
     $expense = usdVenue();
     $payment = pay($expense, '6800.00', '2026-10-20');
-    $payment->forceFill(['receipt_path' => 'payments/deposit.pdf'])->save();
+    $receipts = ExpensePaymentReceipt::factory()->for($payment, 'payment')->count(2)->create();
+    $receipts->each(fn (ExpensePaymentReceipt $receipt) => Storage::disk('receipts')->put($receipt->path, 'receipt'));
 
     app(ManageExpensePayment::class)->delete($payment);
 
     expect(ExpensePayment::query()->whereKey($payment->id)->exists())->toBeFalse()
+        ->and(ExpensePaymentReceipt::query()->where('expense_payment_id', $payment->id)->exists())->toBeFalse()
         ->and($expense->refresh())
         ->paid_amount->toBe('0.00')
         ->status->toBe(ExpenseStatus::Booked);
-    Storage::disk('receipts')->assertMissing('payments/deposit.pdf');
+    expect(Storage::disk('receipts')->allFiles())->toBe([]);
 });
 
 it('keeps cached totals equal to a fresh SUM of payments after any sequence of changes', function () {
@@ -171,17 +173,35 @@ it('keeps cached totals equal to a fresh SUM of payments after any sequence of c
     }
 });
 
-it('deletes the replaced receipt once the new one is saved', function () {
+it('keeps every receipt in upload order and refuses one past the limit without leaving its file', function () {
     Storage::fake('receipts');
     $payment = pay(usdVenue(), '2000.00', '2026-10-20');
     $actions = app(ManageExpensePayment::class);
-    $first = $actions->attachReceipt($payment, UploadedFile::fake()->create('deposit.pdf', 10, 'application/pdf'))->receipt_path;
 
-    $second = $actions->attachReceipt($payment, UploadedFile::fake()->create('deposit-signed.pdf', 10, 'application/pdf'))->receipt_path;
+    foreach (range(1, ManageExpensePayment::MAX_RECEIPTS) as $page) {
+        $actions->attachReceipt($payment, UploadedFile::fake()->image("page-{$page}.jpg"));
+    }
 
-    expect($payment->refresh()->receipt_path)->toBe($second)->not->toBe($first);
-    Storage::disk('receipts')->assertMissing($first);
-    Storage::disk('receipts')->assertExists($second);
+    expect(fn () => $actions->attachReceipt($payment, UploadedFile::fake()->image('page-6.jpg')))
+        ->toThrow(ValidationException::class);
+
+    expect($payment->receipts()->pluck('original_name')->all())->toBe(['page-1.jpg', 'page-2.jpg', 'page-3.jpg', 'page-4.jpg', 'page-5.jpg'])
+        ->and(Storage::disk('receipts')->allFiles())->toHaveCount(ManageExpensePayment::MAX_RECEIPTS);
+});
+
+it('removes one receipt and its file, keeping the others', function () {
+    Storage::fake('receipts');
+    $payment = pay(usdVenue(), '2000.00', '2026-10-20');
+    $actions = app(ManageExpensePayment::class);
+    $actions->attachReceipt($payment, UploadedFile::fake()->image('page-1.jpg'));
+    $actions->attachReceipt($payment, UploadedFile::fake()->image('page-2.jpg'));
+    [$first, $second] = $payment->receipts()->get()->all();
+
+    $result = $actions->removeReceipt($first);
+
+    expect($result->receipts->pluck('id')->all())->toBe([$second->id]);
+    Storage::disk('receipts')->assertMissing($first->path);
+    Storage::disk('receipts')->assertExists($second->path);
 });
 
 it('removes the stored file when the receipt cannot be recorded, leaving no orphan', function () {

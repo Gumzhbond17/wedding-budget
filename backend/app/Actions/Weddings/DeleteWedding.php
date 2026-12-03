@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Storage;
  *
  * Category foreign keys are RESTRICT, so the database will not cascade through financial
  * records on its own. This action deletes children before parents inside one transaction:
- * payments -> expenses / revenues / gift envelopes -> categories / payers / guest groups ->
+ * payments (and their receipt rows) -> expenses / revenues / gift envelopes -> categories / payers / guest groups ->
  * exchange_rates -> wedding.
  *
  * The query builder is used on purpose: it bypasses the SoftDeletes scope, so trashed
@@ -35,8 +35,12 @@ final class DeleteWedding
 
             $payments = DB::table('expense_payments')->whereIn('expense_id', $this->expenseIds($weddingId));
 
-            $receiptPaths = (clone $payments)->whereNotNull('receipt_path')->pluck('receipt_path')->all();
+            $receiptPaths = DB::table('expense_payment_receipts')
+                ->whereIn('expense_payment_id', (clone $payments)->select('id'))
+                ->pluck('path')
+                ->all();
 
+            // Receipt rows go with their payments (cascading FK).
             $payments->delete();
             DB::table('expenses')->where('wedding_id', $weddingId)->delete();
             DB::table('revenues')->where('wedding_id', $weddingId)->delete();

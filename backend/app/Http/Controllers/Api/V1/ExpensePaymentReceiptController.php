@@ -8,6 +8,7 @@ use App\Http\Requests\Payments\StoreReceiptRequest;
 use App\Http\Resources\ExpensePaymentResource;
 use App\Models\Expense;
 use App\Models\ExpensePayment;
+use App\Models\ExpensePaymentReceipt;
 use App\Models\Wedding;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -15,9 +16,12 @@ use Illuminate\Routing\Controllers\Middleware;
 use Illuminate\Support\Facades\URL;
 
 /**
- * Receipt of one payment. Files live on the private "receipts" disk and are never served by a
- * storage path: show() issues a short-lived signed URL, after the policy check, that
- * ReceiptDownloadController honours.
+ * Receipt files of one payment (up to ManageExpensePayment::MAX_RECEIPTS). Files live on the
+ * private "receipts" disk and are never served by a storage path: show() issues a short-lived
+ * signed URL, after the policy check, that ReceiptDownloadController honours.
+ *
+ * Authorization is the payment policy; the scoped binding guarantees the receipt belongs to
+ * that payment (otherwise 404), so one check covers both.
  */
 class ExpensePaymentReceiptController extends Controller implements HasMiddleware
 {
@@ -32,27 +36,31 @@ class ExpensePaymentReceiptController extends Controller implements HasMiddlewar
         ];
     }
 
-    public function show(Wedding $wedding, Expense $expense, ExpensePayment $payment): JsonResponse
+    public function show(Wedding $wedding, Expense $expense, ExpensePayment $payment, ExpensePaymentReceipt $receipt): JsonResponse
     {
-        abort_if($payment->receipt_path === null, 404);
-
         $expiresAt = now()->addMinutes(self::SIGNED_URL_MINUTES);
 
         return response()->json([
             'data' => [
-                'url' => URL::temporarySignedRoute('v1.receipts.download', $expiresAt, ['payment' => $payment->getKey()]),
+                'url' => URL::temporarySignedRoute('v1.receipts.download', $expiresAt, ['receipt' => $receipt->getKey()]),
                 'expires_at' => $expiresAt->toIso8601String(),
             ],
         ]);
     }
 
-    public function store(StoreReceiptRequest $request, Wedding $wedding, Expense $expense, ExpensePayment $payment, ManageExpensePayment $payments): ExpensePaymentResource
+    /**
+     * Adds one file per request, so the SPA can show progress per file and a failed file
+     * does not cancel the others.
+     */
+    public function store(StoreReceiptRequest $request, Wedding $wedding, Expense $expense, ExpensePayment $payment, ManageExpensePayment $payments): JsonResponse
     {
-        return ExpensePaymentResource::make($payments->attachReceipt($payment, $request->file('receipt')));
+        return ExpensePaymentResource::make($payments->attachReceipt($payment, $request->file('receipt')))
+            ->response()
+            ->setStatusCode(201);
     }
 
-    public function destroy(Wedding $wedding, Expense $expense, ExpensePayment $payment, ManageExpensePayment $payments): ExpensePaymentResource
+    public function destroy(Wedding $wedding, Expense $expense, ExpensePayment $payment, ExpensePaymentReceipt $receipt, ManageExpensePayment $payments): ExpensePaymentResource
     {
-        return ExpensePaymentResource::make($payments->removeReceipt($payment));
+        return ExpensePaymentResource::make($payments->removeReceipt($receipt));
     }
 }

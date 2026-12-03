@@ -159,6 +159,7 @@ export interface GiftEnvelopeSummary {
 export type WeddingSide = 'groom' | 'bride'
 
 export interface Receipt {
+  id: number
   original_name: string
   mime_type: string
   size: number
@@ -176,7 +177,8 @@ export interface ExpensePayment {
   /** Absent on receipt responses, which do not load it. */
   payer?: { id: number, name: string } | null
   notes: string | null
-  receipt: Receipt | null
+  /** Up to RECEIPT_MAX_FILES files, in upload order. */
+  receipts: Receipt[]
   created_at: IsoDateTime | null
   updated_at: IsoDateTime | null
 }

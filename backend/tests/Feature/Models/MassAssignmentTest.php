@@ -2,6 +2,7 @@
 
 use App\Models\Expense;
 use App\Models\ExpensePayment;
+use App\Models\ExpensePaymentReceipt;
 use App\Models\GiftEnvelope;
 use App\Models\Revenue;
 use App\Models\Wedding;
@@ -29,5 +30,7 @@ it('refuses to mass assign server-owned columns', function (string $model, strin
     'payment currency' => [ExpensePayment::class, 'currency'],
     'payment rate' => [ExpensePayment::class, 'exchange_rate'],
     'payment base amount' => [ExpensePayment::class, 'base_amount'],
-    'payment receipt path' => [ExpensePayment::class, 'receipt_path'],
+    'receipt payment' => [ExpensePaymentReceipt::class, 'expense_payment_id'],
+    'receipt path' => [ExpensePaymentReceipt::class, 'path'],
+    'receipt MIME type' => [ExpensePaymentReceipt::class, 'mime_type'],
 ]);

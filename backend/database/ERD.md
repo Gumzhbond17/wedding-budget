@@ -16,6 +16,7 @@ erDiagram
     expenses ||--o{ expense_payments : "paid by (same currency)"
     weddings ||--o{ payers : "who pays (Settings)"
     payers ||--o{ expense_payments : "made by"
+    expense_payments ||--o{ expense_payment_receipts : "proof (files)"
     weddings ||--o{ guest_groups : "who gives (Settings)"
     guest_groups ||--o{ gift_envelopes : "groups (same wedding)"
 
@@ -126,11 +127,16 @@ erDiagram
         date paid_date "cash-flow chart"
         varchar payment_method "cash|bank_transfer|other, nullable"
         bigint payer_id FK "nullable, RESTRICT, same wedding checked in ManageExpensePayment"
-        varchar receipt_path "nullable, private disk"
-        varchar receipt_original_name "nullable"
-        varchar receipt_mime_type "nullable"
-        int receipt_size "nullable, bytes"
         text notes "nullable"
+    }
+
+    expense_payment_receipts {
+        bigint id PK
+        bigint expense_payment_id FK "CASCADE, max 5 per payment (ManageExpensePayment)"
+        varchar path "private disk, random name, hidden"
+        varchar original_name "display only"
+        varchar mime_type "sniffed from content"
+        int size "bytes"
     }
 ```
 
@@ -154,6 +160,7 @@ erDiagram
 |---|---|---|
 | `categories.wedding_id`, `exchange_rates.wedding_id`, `revenues.wedding_id`, `expenses.wedding_id`, `gift_envelopes.wedding_id` | CASCADE | Owned by the wedding. |
 | `expense_payments.(expense_id, currency)` | CASCADE | A payment has no meaning without its expense (only reached on force delete). |
+| `expense_payment_receipts.expense_payment_id` | CASCADE | Receipt rows go with their payment; the files are deleted by the action that deletes the payment, after its commit. |
 | `revenues.(wedding_id, category_id)`, `expenses.(wedding_id, category_id)` | RESTRICT | Deleting a category must never delete financial records. |
 | `weddings.user_id` | RESTRICT | Account removal must go through the wedding delete action, never a silent cascade. |
 

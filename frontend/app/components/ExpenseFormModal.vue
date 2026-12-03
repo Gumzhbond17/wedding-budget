@@ -9,7 +9,8 @@ import type { Category, CurrencyCode, Expense, ExpensePayment, ExchangeRate, Pay
  * payment on that date in step, in the same transaction (docs/business-rules.md), so the
  * status derives to paid. Expenses with several payments keep their payments as they are:
  * only the details and amount can be edited here, the payments on the expense page.
- * An optional proof of payment is uploaded to the single payment right after the save.
+ * Optional proof of payment (up to RECEIPT_MAX_FILES files) is uploaded to the single payment
+ * right after the save, one file per request.
  */
 const props = defineProps<{
   weddingId: number
@@ -42,8 +43,8 @@ interface ExpenseFormState {
   /** Payer id as a string, or NO_PAYER (selects cannot hold an empty value). */
   payer_id: string
   notes: string
-  /** Proof of payment, uploaded to the payment after the save; null keeps the current one. */
-  receipt: File | null | undefined
+  /** New proof-of-payment files, added to the payment's existing ones after the save. */
+  receipts: File[] | null | undefined
 }
 
 function blank(): ExpenseFormState {
@@ -56,7 +57,7 @@ function blank(): ExpenseFormState {
     paid_date: today.value,
     payer_id: NO_PAYER,
     notes: '',
-    receipt: null
+    receipts: []
   }
 }
 
@@ -69,8 +70,9 @@ const hasPayments = computed(() => !!props.expense && /[1-9]/.test(props.expense
 /** Several payments (instalments): the paid date is not synced from this form. */
 const severalPayments = computed(() => (payments.value?.length ?? 0) > 1)
 const receiptAccept = RECEIPT_TYPES.join(',')
-/** Receipt already on the single payment, if any: a new file replaces it. */
-const currentReceipt = computed(() => (payments.value?.length === 1 ? payments.value[0]!.receipt : null))
+/** Files already on the single payment: new ones are added next to them, up to the limit. */
+const existingReceipts = computed(() => (payments.value?.length === 1 ? payments.value[0]!.receipts.length : 0))
+const remainingReceipts = computed(() => Math.max(0, RECEIPT_MAX_FILES - existingReceipts.value))
 
 const schema = computed(() => z.object({
   category_id: z.number({ error: t('validation.required') }),
@@ -87,8 +89,9 @@ const schema = computed(() => z.object({
         .refine(value => value <= today.value, t('payments.form.notInFuture')),
   payer_id: z.string(),
   notes: z.string().max(5000, t('validation.max', { max: 5000 })),
-  receipt: z.instanceof(File).nullish().superRefine((file, context) => {
-    const problem = file ? receiptFileProblem(file) : null
+  // nullish: UFileUpload may clear its model to null when the last file is removed.
+  receipts: z.array(z.instanceof(File)).nullish().superRefine((files, context) => {
+    const problem = receiptFilesProblem(files ?? [], existingReceipts.value)
 
     if (problem) {
       context.addIssue({ code: 'custom', message: t(problem.key, problem) })
@@ -142,7 +145,7 @@ watch(open, (isOpen) => {
         paid_date: '',
         payer_id: NO_PAYER,
         notes: expense.notes ?? '',
-        receipt: null
+        receipts: []
       }
     : blank())
 
@@ -160,15 +163,17 @@ const snapshot = computed(() => {
 })
 
 /**
- * A second request after the save: the receipt needs the payment id. The expense is already
- * saved when this runs, so a failure only warns; the receipt can be attached from the list.
+ * Requests after the save, one per file: a receipt needs the payment id. The expense is already
+ * saved when this runs, so a failure only warns and stops the rest; they can be attached from
+ * the list.
  */
-async function uploadReceipt(expenseId: number, paymentId: number, file: File): Promise<void> {
-  const body = new FormData()
-  body.append('receipt', file)
-
+async function uploadReceipts(expenseId: number, paymentId: number, files: File[]): Promise<void> {
   try {
-    await api.upload(receiptUrl(props.weddingId, expenseId, paymentId), body, () => {})
+    for (const file of files) {
+      const body = new FormData()
+      body.append('receipt', file)
+      await api.upload(receiptsUrl(props.weddingId, expenseId, paymentId), body, () => {})
+    }
   } catch (error) {
     toast.add({
       title: t('receipts.uploadAfterSaveFailed'),
@@ -205,10 +210,10 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
       ? await api.patch<ResourceResponse<Expense>>(`/weddings/${props.weddingId}/expenses/${props.expense.id}`, payload)
       : await api.post<ResourceResponse<Expense>>(`/weddings/${props.weddingId}/expenses`, payload)
 
-    // The receipt belongs to the payment the save just created or updated.
+    // The receipts belong to the payment the save just created or updated.
     const payment = saved.payments?.length === 1 ? saved.payments[0]! : null
-    if (data.receipt && payment) {
-      await uploadReceipt(saved.id, payment.id, data.receipt)
+    if (data.receipts?.length && payment) {
+      await uploadReceipts(saved.id, payment.id, data.receipts)
     }
 
     open.value = false
@@ -329,15 +334,17 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
           :amounts="[{ label: $t('expenses.fields.amountPaid'), amount: state.amount }]"
         />
 
-        <!-- Instalments have one receipt per payment, managed on the expense page. -->
+        <!-- Instalments have their receipts per payment, managed on the expense page.
+             Existing files are viewed and removed from the list; this only adds new ones. -->
         <UFormField
-          v-if="!severalPayments"
+          v-if="!severalPayments && remainingReceipts > 0"
           :label="$t('receipts.column')"
-          :help="currentReceipt ? $t('receipts.replaceHint', { name: currentReceipt.original_name }) : undefined"
-          name="receipt"
+          :help="existingReceipts > 0 ? $t('receipts.existingHint', { count: existingReceipts, remaining: remainingReceipts }) : undefined"
+          name="receipts"
         >
           <UFileUpload
-            v-model="state.receipt"
+            v-model="state.receipts"
+            multiple
             :accept="receiptAccept"
             :label="$t('receipts.drop')"
             :description="$t('receipts.limits')"

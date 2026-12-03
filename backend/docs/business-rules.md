@@ -91,8 +91,14 @@ first when a rule changes. Schema-level guarantees are in `database/ERD.md`.
   expenses with at least one payment in the range; sortable by `base_paid_amount` and
   `last_paid_date`. The SPA list and expense page show only the amount paid and the paid date.
   The list, create and update responses embed the payments (with receipt metadata), so the SPA
-  attaches, opens (PhotoSwipe lightbox for images) or replaces a quick-entry expense's receipt
-  from the list or the form. The form uploads it after the save; a failed upload only warns.
+  adds, views or removes a quick-entry expense's receipts from the list, and adds them from the
+  form. The form uploads them after the save, one request per file; a failed upload only warns.
+- **Receipts per payment** (decided 2026-12-01): a payment holds up to 5 files
+  (`ManageExpensePayment::MAX_RECEIPTS`, rows in `expense_payment_receipts`, upload order). Each
+  upload adds one file; past the limit the API answers 422 on `receipt` and keeps no file. Files
+  are removed one at a time. The SPA shows the images one at a time in a PhotoSwipe gallery
+  (swipe / arrow keys); PDFs are listed as downloads. The single `receipt_*` columns of
+  `expense_payments` were moved into this table by migration.
 
 ## Gift envelopes
 
@@ -304,9 +310,9 @@ CSV at `/exports/report`), decided 2026-11-23. Actual money only, in the base cu
 - Duplicate-key races surface as the standard 422 `{message, errors}` body.
 - Rate limits: login/register 5 per minute per email and 20 per minute per IP; writes 60 per
   minute per user; reads are not limited.
-- Receipts (JPEG, PNG, WebP or PDF, max 5 MB, MIME type sniffed from the content) live on the
-  private `receipts` disk. They are reachable only through a signed URL valid for 2 minutes,
-  issued after the payment policy check, with a sanitized file name,
+- Receipts (JPEG, PNG, WebP or PDF, max 5 MB each, up to 5 per payment, MIME type sniffed from
+  the content) live on the private `receipts` disk. Each file is reachable only through its own
+  signed URL valid for 2 minutes, issued after the payment policy check, with a sanitized file name,
   `Cache-Control: private, no-store`, `nosniff` and `Referrer-Policy: no-referrer`. Images are
   shown inline under a strict sandbox CSP; PDFs are sent as `Content-Disposition: attachment`
   (downloaded, never rendered on the API origin). Signed URLs

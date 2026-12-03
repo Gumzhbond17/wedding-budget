@@ -4,12 +4,14 @@ use App\Enums\Currency;
 use App\Models\ExchangeRate;
 use App\Models\Expense;
 use App\Models\ExpensePayment;
+use App\Models\ExpensePaymentReceipt;
 use App\Models\User;
 use App\Models\Wedding;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use Monolog\Handler\TestHandler;
 
 /**
@@ -51,7 +53,7 @@ it('records a payment with its own rate snapshot and updates the expense', funct
     ])->assertCreated()
         ->assertJsonPath('data.amount', ['amount' => '2000.00', 'currency' => 'USD'])
         ->assertJsonPath('data.base_amount', ['amount' => '43700000.00', 'currency' => 'LAK'])
-        ->assertJsonPath('data.receipt', null);
+        ->assertJsonPath('data.receipts', []);
 
     expect($expense->refresh())->paid_amount->toBe('2000.00')->status->value->toBe('partially_paid');
 });
@@ -80,44 +82,92 @@ it('updates and deletes a payment', function () {
     expect($expense->refresh()->paid_amount)->toBe('0.00');
 });
 
+/**
+ * Upload one file to a payment through the API, as the user already acting.
+ */
+function uploadReceipt(Wedding $wedding, Expense $expense, ExpensePayment $payment, UploadedFile $file): TestResponse
+{
+    return test()->post(route('v1.weddings.expenses.payments.receipts.store', [$wedding, $expense, $payment]), [
+        'receipt' => $file,
+    ], ['Accept' => 'application/json']);
+}
+
+/**
+ * A receipt row with its file on the faked disk.
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function storedReceipt(ExpensePayment $payment, array $attributes = []): ExpensePaymentReceipt
+{
+    $receipt = ExpensePaymentReceipt::factory()->for($payment, 'payment')->create($attributes);
+    Storage::disk('receipts')->put($receipt->path, 'content');
+
+    return $receipt;
+}
+
+function signedReceiptUrl(Wedding $wedding, Expense $expense, ExpensePayment $payment, ExpensePaymentReceipt $receipt): string
+{
+    return test()->getJson(route('v1.weddings.expenses.payments.receipts.show', [$wedding, $expense, $payment, $receipt]))
+        ->assertOk()
+        ->json('data.url');
+}
+
 describe('receipts', function () {
-    it('uploads a receipt to the private disk and exposes only metadata', function () {
+    it('adds receipts to the private disk in upload order and exposes only metadata', function () {
         [$user, $wedding, $expense] = usdExpenseOwner();
         $payment = ExpensePayment::factory()->for($expense)->create(['amount' => '100.00']);
+        $this->actingAs($user);
 
-        $this->actingAs($user)->post(route('v1.weddings.expenses.payments.receipt.store', [$wedding, $expense, $payment]), [
-            'receipt' => UploadedFile::fake()->image('deposit.png'),
-        ], ['Accept' => 'application/json'])
-            ->assertOk()
-            ->assertJsonPath('data.receipt.original_name', 'deposit.png')
-            ->assertJsonPath('data.receipt.mime_type', 'image/png')
-            ->assertJsonMissingPath('data.receipt.path');
+        uploadReceipt($wedding, $expense, $payment, UploadedFile::fake()->image('page-1.png'))->assertCreated();
+        uploadReceipt($wedding, $expense, $payment, UploadedFile::fake()->image('page-2.jpg'))
+            ->assertCreated()
+            ->assertJsonCount(2, 'data.receipts')
+            ->assertJsonPath('data.receipts.0.original_name', 'page-1.png')
+            ->assertJsonPath('data.receipts.1.original_name', 'page-2.jpg')
+            ->assertJsonPath('data.receipts.1.mime_type', 'image/jpeg')
+            ->assertJsonMissingPath('data.receipts.0.path');
 
-        Storage::disk('receipts')->assertExists($payment->refresh()->receipt_path);
-        expect($payment->receipt_path)->toStartWith("payments/{$payment->id}/")->not->toContain('deposit');
+        foreach ($payment->receipts as $receipt) {
+            Storage::disk('receipts')->assertExists($receipt->path);
+            expect($receipt->path)->toStartWith("payments/{$payment->id}/")->not->toContain('page');
+        }
+    });
+
+    it('refuses a receipt past the limit of five per payment', function () {
+        [$user, $wedding, $expense] = usdExpenseOwner();
+        $payment = ExpensePayment::factory()->for($expense)->create(['amount' => '100.00']);
+        ExpensePaymentReceipt::factory()->for($payment, 'payment')->count(5)->create();
+
+        $this->actingAs($user);
+        uploadReceipt($wedding, $expense, $payment, UploadedFile::fake()->image('page-6.png'))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('receipt');
+
+        expect($payment->receipts()->count())->toBe(5)
+            ->and(Storage::disk('receipts')->allFiles())->toBe([]);
     });
 
     it('rejects files that are not images or PDFs, or too large', function (Closure $file) {
         [$user, $wedding, $expense] = usdExpenseOwner();
         $payment = ExpensePayment::factory()->for($expense)->create(['amount' => '100.00']);
 
-        $this->actingAs($user)->post(route('v1.weddings.expenses.payments.receipt.store', [$wedding, $expense, $payment]), [
-            'receipt' => $file(),
-        ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('receipt');
+        $this->actingAs($user);
+        uploadReceipt($wedding, $expense, $payment, $file())->assertUnprocessable()->assertJsonValidationErrors('receipt');
     })->with([
         'HTML renamed to .png' => fn () => uploadWithContent('receipt.png', '<html><script>alert(1)</script></html>'),
         'SVG renamed to .png' => fn () => uploadWithContent('receipt.png', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
         'over 5 MB' => fn () => UploadedFile::fake()->image('receipt.jpg')->size(6000),
     ]);
 
-    it('serves a receipt only through a short-lived signed URL', function () {
+    it('serves each receipt only through its own short-lived signed URL', function () {
         [$user, $wedding, $expense] = usdExpenseOwner();
         $payment = ExpensePayment::factory()->for($expense)->create(['amount' => '100.00']);
-        $this->actingAs($user)->post(route('v1.weddings.expenses.payments.receipt.store', [$wedding, $expense, $payment]), [
-            'receipt' => UploadedFile::fake()->image('deposit.png'),
-        ], ['Accept' => 'application/json'])->assertOk();
+        $this->actingAs($user);
+        uploadReceipt($wedding, $expense, $payment, UploadedFile::fake()->image('page-1.png'))->assertCreated();
+        uploadReceipt($wedding, $expense, $payment, UploadedFile::fake()->image('page-2.png'))->assertCreated();
+        [$first, $second] = $payment->receipts()->get()->all();
 
-        $url = $this->getJson(route('v1.weddings.expenses.payments.receipt.show', [$wedding, $expense, $payment]))
+        $url = $this->getJson(route('v1.weddings.expenses.payments.receipts.show', [$wedding, $expense, $payment, $first]))
             ->assertOk()
             ->assertJsonPath('data.expires_at', now()->addMinutes(2)->toIso8601String())
             ->json('data.url');
@@ -127,28 +177,40 @@ describe('receipts', function () {
         $this->get($url)
             ->assertOk()
             ->assertHeader('Content-Type', 'image/png')
-            ->assertHeader('Content-Disposition', 'inline; filename=deposit.png')
+            ->assertHeader('Content-Disposition', 'inline; filename=page-1.png')
             ->assertHeader('Cache-Control', 'no-store, private')
             ->assertHeader('X-Content-Type-Options', 'nosniff')
             ->assertHeader('Referrer-Policy', 'no-referrer');
         $this->get($url.'0')->assertForbidden();
-        $this->get(str_replace("receipts/{$payment->id}", 'receipts/'.($payment->id + 1), $url))->assertForbidden();
+        // The signature is bound to one receipt: it does not open the payment's other files.
+        $this->get(str_replace("receipts/{$first->id}", "receipts/{$second->id}", $url))->assertForbidden();
 
         $this->travel(121)->seconds();
         $this->get($url)->assertForbidden();
     });
 
+    it('answers 404 for a receipt of another payment of the same user', function () {
+        [$user, $wedding, $expense] = usdExpenseOwner();
+        $payment = ExpensePayment::factory()->for($expense)->create(['amount' => '100.00']);
+        $other = ExpensePayment::factory()->for($expense)->create(['amount' => '100.00']);
+        $receipt = storedReceipt($other);
+
+        $this->actingAs($user)
+            ->getJson(route('v1.weddings.expenses.payments.receipts.show', [$wedding, $expense, $payment, $receipt]))
+            ->assertNotFound();
+        $this->deleteJson(route('v1.weddings.expenses.payments.receipts.destroy', [$wedding, $expense, $payment, $receipt]))
+            ->assertNotFound();
+
+        expect($receipt->fresh())->not->toBeNull();
+    });
+
     it('sends a safe file name whatever the client named the file', function (string $original, string $mime, string $disposition) {
         [$user, $wedding, $expense] = usdExpenseOwner();
         $payment = ExpensePayment::factory()->for($expense)->create(['amount' => '100.00']);
-        Storage::disk('receipts')->put('payments/r', 'content');
-        $payment->forceFill(['receipt_path' => 'payments/r', 'receipt_original_name' => $original, 'receipt_mime_type' => $mime, 'receipt_size' => 7])->save();
+        $receipt = storedReceipt($payment, ['original_name' => $original, 'mime_type' => $mime]);
 
-        $url = $this->actingAs($user)
-            ->getJson(route('v1.weddings.expenses.payments.receipt.show', [$wedding, $expense, $payment]))
-            ->json('data.url');
-
-        $this->get($url)->assertOk()->assertHeader('Content-Disposition', $disposition);
+        $this->actingAs($user);
+        $this->get(signedReceiptUrl($wedding, $expense, $payment, $receipt))->assertOk()->assertHeader('Content-Disposition', $disposition);
     })->with([
         'path, quotes, CR/LF and percent' => ["../evil\"\r\n%name.png", 'image/png', 'inline; filename=evilname.png'],
         'wrong extension follows the real type' => ['invoice.exe', 'application/pdf', 'attachment; filename=invoice.pdf'],
@@ -159,14 +221,10 @@ describe('receipts', function () {
     it('shows images inline but downloads PDFs', function (string $mime, string $disposition) {
         [$user, $wedding, $expense] = usdExpenseOwner();
         $payment = ExpensePayment::factory()->for($expense)->create(['amount' => '100.00']);
-        Storage::disk('receipts')->put('payments/r', 'content');
-        $payment->forceFill(['receipt_path' => 'payments/r', 'receipt_original_name' => 'bill', 'receipt_mime_type' => $mime, 'receipt_size' => 7])->save();
+        $receipt = storedReceipt($payment, ['original_name' => 'bill', 'mime_type' => $mime]);
 
-        $url = $this->actingAs($user)
-            ->getJson(route('v1.weddings.expenses.payments.receipt.show', [$wedding, $expense, $payment]))
-            ->json('data.url');
-
-        $this->get($url)->assertOk()
+        $this->actingAs($user);
+        $this->get(signedReceiptUrl($wedding, $expense, $payment, $receipt))->assertOk()
             ->assertHeader('Content-Type', $mime)
             ->assertHeader('Content-Disposition', $disposition)
             ->assertHeader('X-Content-Type-Options', 'nosniff')
@@ -182,22 +240,22 @@ describe('receipts', function () {
         [$user, $wedding, $expense] = usdExpenseOwner();
         $payment = ExpensePayment::factory()->for($expense)->create(['amount' => '100.00']);
 
-        $this->actingAs($user)->post(route('v1.weddings.expenses.payments.receipt.store', [$wedding, $expense, $payment]), [
-            'receipt' => uploadWithContent('invoice.pdf', "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"),
-        ], ['Accept' => 'application/json'])->assertOk()->assertJsonPath('data.receipt.mime_type', 'application/pdf');
+        $this->actingAs($user);
+        uploadReceipt($wedding, $expense, $payment, uploadWithContent('invoice.pdf', "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"))
+            ->assertCreated()
+            ->assertJsonPath('data.receipts.0.mime_type', 'application/pdf');
 
-        $url = $this->getJson(route('v1.weddings.expenses.payments.receipt.show', [$wedding, $expense, $payment]))->json('data.url');
-
-        $this->get($url)->assertOk()->assertHeader('Content-Disposition', 'attachment; filename=invoice.pdf');
+        $this->get(signedReceiptUrl($wedding, $expense, $payment, $payment->receipts()->sole()))
+            ->assertOk()
+            ->assertHeader('Content-Disposition', 'attachment; filename=invoice.pdf');
     });
 
     it('never writes signed receipt URLs to the logs', function () {
         [$user, $wedding, $expense] = usdExpenseOwner();
         $payment = ExpensePayment::factory()->for($expense)->create(['amount' => '100.00']);
-        $payment->forceFill(['receipt_path' => 'payments/r', 'receipt_original_name' => 'r.png', 'receipt_mime_type' => 'image/png', 'receipt_size' => 7])->save();
-        $url = $this->actingAs($user)
-            ->getJson(route('v1.weddings.expenses.payments.receipt.show', [$wedding, $expense, $payment]))
-            ->json('data.url');
+        $receipt = ExpensePaymentReceipt::factory()->for($payment, 'payment')->create();
+        $this->actingAs($user);
+        $url = signedReceiptUrl($wedding, $expense, $payment, $receipt);
         $logs = new TestHandler;
         Log::driver()->getLogger()->pushHandler($logs);
 
@@ -218,26 +276,32 @@ describe('receipts', function () {
         }
     });
 
-    it('answers 404 for a receipt URL when the payment has no receipt', function () {
+    it('answers 404 for a signed URL whose receipt was removed since', function () {
         [$user, $wedding, $expense] = usdExpenseOwner();
         $payment = ExpensePayment::factory()->for($expense)->create(['amount' => '100.00']);
+        $receipt = storedReceipt($payment);
+        $this->actingAs($user);
+        $url = signedReceiptUrl($wedding, $expense, $payment, $receipt);
 
-        $this->actingAs($user)->getJson(route('v1.weddings.expenses.payments.receipt.show', [$wedding, $expense, $payment]))
-            ->assertNotFound();
+        $this->deleteJson(route('v1.weddings.expenses.payments.receipts.destroy', [$wedding, $expense, $payment, $receipt]))->assertOk();
+
+        $this->get($url)->assertNotFound();
     });
 
-    it('removes a receipt and its file', function () {
+    it('removes one receipt and its file, keeping the others', function () {
         [$user, $wedding, $expense] = usdExpenseOwner();
         $payment = ExpensePayment::factory()->for($expense)->create(['amount' => '100.00']);
-        $this->actingAs($user)->post(route('v1.weddings.expenses.payments.receipt.store', [$wedding, $expense, $payment]), [
-            'receipt' => UploadedFile::fake()->image('deposit.png'),
-        ], ['Accept' => 'application/json']);
-        $path = $payment->refresh()->receipt_path;
+        $first = storedReceipt($payment);
+        $second = storedReceipt($payment);
 
-        $this->deleteJson(route('v1.weddings.expenses.payments.receipt.destroy', [$wedding, $expense, $payment]))
-            ->assertOk()->assertJsonPath('data.receipt', null);
+        $this->actingAs($user)
+            ->deleteJson(route('v1.weddings.expenses.payments.receipts.destroy', [$wedding, $expense, $payment, $first]))
+            ->assertOk()
+            ->assertJsonCount(1, 'data.receipts')
+            ->assertJsonPath('data.receipts.0.id', $second->id);
 
-        Storage::disk('receipts')->assertMissing($path);
+        Storage::disk('receipts')->assertMissing($first->path);
+        Storage::disk('receipts')->assertExists($second->path);
     });
 
     it('does not expose the local disk through a storage route', function () {

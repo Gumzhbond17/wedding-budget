@@ -69,7 +69,7 @@ it('records a quick-entry expense as paid with one payment on the paid date', fu
         ->assertJsonPath('data.outstanding_amount.amount', '0.00')
         // The payment comes back with the expense, so the SPA can attach its receipt next.
         ->assertJsonPath('data.payments.0.paid_date', '2026-11-15')
-        ->assertJsonPath('data.payments.0.receipt', null);
+        ->assertJsonPath('data.payments.0.receipts', []);
 
     $this->getJson(route('v1.weddings.expenses.show', [$wedding, $response->json('data.id')]))
         ->assertJsonCount(1, 'data.payments')
@@ -217,7 +217,7 @@ it('filters expenses by paid date and returns their last paid date', function ()
         // Payments come with the list, in date order, so it can show and attach receipts.
         ->assertJsonPath('data.0.payments.0.paid_date', '2026-10-20')
         ->assertJsonPath('data.0.payments.1.paid_date', '2026-11-05')
-        ->assertJsonPath('data.0.payments.1.receipt', null);
+        ->assertJsonPath('data.0.payments.1.receipts', []);
 
     $this->getJson(route('v1.weddings.expenses.index', ['wedding' => $wedding, 'sort' => '-last_paid_date']))
         ->assertOk()

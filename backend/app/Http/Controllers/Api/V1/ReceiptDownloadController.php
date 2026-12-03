@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Actions\Expenses\FindReceiptPayment;
+use App\Actions\Expenses\FindReceipt;
 use App\Http\Controllers\Controller;
-use App\Models\ExpensePayment;
+use App\Models\ExpensePaymentReceipt;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\HeaderUtils;
@@ -13,7 +13,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /**
  * Streams a receipt for a URL signed by ExpensePaymentReceiptController::show().
  *
- * The "signed" middleware is the only gate here: the signature covers the payment id and the
+ * The "signed" middleware is the only gate here: the signature covers the receipt id and the
  * expiry, and it is issued only after the payment policy passed. No session is needed, so the
  * link also opens in a new tab or an <img>/<iframe> on the frontend origin.
  */
@@ -30,20 +30,20 @@ class ReceiptDownloadController extends Controller
     /**
      * Takes the raw id instead of route-model binding on purpose: binding runs before the
      * "signed" middleware, so a tampered URL would answer 404 for unknown ids and 403 for
-     * existing ones, revealing which payments exist. The lookup now happens only after the
+     * existing ones, revealing which receipts exist. The lookup now happens only after the
      * signature has been verified.
      */
-    public function __invoke(string $payment, FindReceiptPayment $findPayment): StreamedResponse
+    public function __invoke(string $receipt, FindReceipt $findReceipt): StreamedResponse
     {
-        $payment = $findPayment->handle($payment);
+        $receipt = $findReceipt->handle($receipt);
         $disk = Storage::disk('receipts');
 
-        abort_if($payment?->receipt_path === null || ! $disk->exists($payment->receipt_path), 404);
+        abort_if($receipt === null || ! $disk->exists($receipt->path), 404);
 
-        return $disk->response($payment->receipt_path, headers: [
+        return $disk->response($receipt->path, headers: [
             // MIME type detected from the content at upload, never the client's claim.
-            'Content-Type' => $payment->receipt_mime_type,
-            'Content-Disposition' => $this->disposition($payment),
+            'Content-Type' => $receipt->mime_type,
+            'Content-Disposition' => $this->disposition($receipt),
             'X-Content-Type-Options' => 'nosniff',
             // The file never runs scripts or loads anything, even if a viewer would allow it.
             'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; sandbox",
@@ -64,11 +64,11 @@ class ReceiptDownloadController extends Controller
      * marks, e.g. Lao vowels), digits, spaces and ". _ - ( )" are kept, with an ASCII fallback
      * for old clients.
      */
-    private function disposition(ExpensePayment $payment): string
+    private function disposition(ExpensePaymentReceipt $receipt): string
     {
-        $extension = self::EXTENSIONS[$payment->receipt_mime_type] ?? 'bin';
+        $extension = self::EXTENSIONS[$receipt->mime_type] ?? 'bin';
 
-        $name = Str::of(pathinfo((string) $payment->receipt_original_name, PATHINFO_FILENAME))
+        $name = Str::of(pathinfo($receipt->original_name, PATHINFO_FILENAME))
             ->replaceMatches('/[^\pL\pM\pN ._()-]+/u', '')
             ->squish()
             ->trim('. ')
@@ -79,7 +79,7 @@ class ReceiptDownloadController extends Controller
         $ascii = Str::of(Str::ascii($name))->replaceMatches('/[^A-Za-z0-9 ._()-]+/', '')->value();
 
         return HeaderUtils::makeDisposition(
-            $payment->receipt_mime_type === 'application/pdf'
+            $receipt->isPdf()
                 ? HeaderUtils::DISPOSITION_ATTACHMENT
                 : HeaderUtils::DISPOSITION_INLINE,
             $name,

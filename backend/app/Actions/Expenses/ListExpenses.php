@@ -22,7 +22,7 @@ final class ListExpenses
     {
         return $wedding->expenses()
             // Payments (few per expense) carry the receipt metadata the list shows and attaches.
-            ->with(['category', 'payments' => fn ($payments) => $payments->with('payer')->orderBy('paid_date')->orderBy('id')])
+            ->with(['category', 'payments' => fn ($payments) => $payments->with(['payer', 'receipts'])->orderBy('paid_date')->orderBy('id')])
             ->withMax('payments as last_paid_date', 'paid_date')
             ->when($criteria->categoryId, fn ($query, int $id) => $query->where('category_id', $id))
             ->when($criteria->status, fn ($query, string $status) => $query->where('status', $status))

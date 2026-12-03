@@ -194,29 +194,34 @@
     }
   },
   "receipts": {
-    "attach": "Attach receipt",
-    "choose": "Choose a receipt file",
-    "limits": "JPG, PNG, WebP or PDF, up to 5 MB",
+    "attach": "Attach receipts",
+    "choose": "Choose receipt files",
+    "limits": "Up to 5 files: JPG, PNG, WebP or PDF, 5 MB each",
     "uploading": "Uploading… {percent}%",
-    "uploaded": "Receipt attached",
-    "open": "Open receipt",
+    "uploaded": "Receipts attached ({count})",
+    "open": "View receipt",
+    "openCount": "View receipts ({count})",
     "download": "Download receipt",
-    "replace": "Replace receipt",
+    "addMore": "Add receipts ({remaining} more allowed)",
+    "manage": "Manage receipt files",
     "remove": "Remove receipt",
     "removeTitle": "Remove this receipt?",
     "removed": "Receipt removed",
     "wrongType": "Use a JPG, PNG, WebP or PDF file.",
     "tooBig": "This file is {size}; receipts can be up to 5 MB.",
+    "tooMany": "A payment can have up to {max} receipt files; you can add {remaining} more.",
     "loadFailed": "The receipt image could not be loaded. Try again.",
     "lightbox": {
       "close": "Close",
-      "zoom": "Zoom"
+      "zoom": "Zoom",
+      "previous": "Previous",
+      "next": "Next"
     },
     "column": "Proof of payment",
     "perPayment": "{attached}/{count} receipts",
-    "replaceHint": "Attached: {name}. Choose a file to replace it.",
-    "drop": "Choose or drop a receipt",
-    "uploadAfterSaveFailed": "Expense saved, but the receipt was not uploaded. Attach it from the list."
+    "existingHint": "{count} file(s) attached. You can add {remaining} more; remove files from the list.",
+    "drop": "Choose or drop receipts",
+    "uploadAfterSaveFailed": "Expense saved, but not every receipt was uploaded. Attach the rest from the list."
   },
   "auth": {
     "fields": {

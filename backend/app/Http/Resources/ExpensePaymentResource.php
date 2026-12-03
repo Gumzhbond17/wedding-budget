@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Http\Resources\Concerns\FormatsMoney;
 use App\Models\ExpensePayment;
+use App\Models\ExpensePaymentReceipt;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -34,13 +35,14 @@ class ExpensePaymentResource extends JsonResource
                 'name' => $this->payer->name,
             ]),
             'notes' => $this->notes,
-            // Metadata only. The file is reachable solely through a short-lived signed URL
-            // from GET .../payments/{payment}/receipt, never a storage path.
-            'receipt' => $this->receipt_path === null ? null : [
-                'original_name' => $this->receipt_original_name,
-                'mime_type' => $this->receipt_mime_type,
-                'size' => $this->receipt_size,
-            ],
+            // Metadata only, in upload order. A file is reachable solely through a short-lived
+            // signed URL from GET .../payments/{payment}/receipts/{receipt}, never a storage path.
+            'receipts' => $this->whenLoaded('receipts', fn (): array => $this->receipts->map(fn (ExpensePaymentReceipt $receipt): array => [
+                'id' => $receipt->id,
+                'original_name' => $receipt->original_name,
+                'mime_type' => $receipt->mime_type,
+                'size' => $receipt->size,
+            ])->all()),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
         ];

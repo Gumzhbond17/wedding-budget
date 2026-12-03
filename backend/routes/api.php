@@ -41,8 +41,8 @@ Route::prefix('v1')->name('v1.')->group(function () {
     });
 
     // The signature is the credential: issued only after the payment policy passed, valid for
-    // a few minutes, bound to this payment id.
-    Route::get('receipts/{payment}', ReceiptDownloadController::class)
+    // a few minutes, bound to this receipt id.
+    Route::get('receipts/{receipt}', ReceiptDownloadController::class)
         ->middleware(['signed', 'throttle:receipts'])
         ->name('receipts.download');
 
@@ -81,14 +81,8 @@ Route::prefix('v1')->name('v1.')->group(function () {
             Route::apiResource('weddings.expenses', ExpenseController::class);
             Route::apiResource('weddings.expenses.payments', ExpensePaymentController::class)->except('show');
 
-            Route::controller(ExpensePaymentReceiptController::class)
-                ->prefix('weddings/{wedding}/expenses/{expense}/payments/{payment}/receipt')
-                ->name('weddings.expenses.payments.receipt.')
-                ->group(function () {
-                    Route::get('/', 'show')->name('show');
-                    Route::post('/', 'store')->name('store');
-                    Route::delete('/', 'destroy')->name('destroy');
-                });
+            Route::apiResource('weddings.expenses.payments.receipts', ExpensePaymentReceiptController::class)
+                ->only(['show', 'store', 'destroy']);
         });
     });
 });

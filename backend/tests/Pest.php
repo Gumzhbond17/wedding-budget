@@ -5,6 +5,7 @@ use App\Models\Category;
 use App\Models\ExchangeRate;
 use App\Models\Expense;
 use App\Models\ExpensePayment;
+use App\Models\ExpensePaymentReceipt;
 use App\Models\GiftEnvelope;
 use App\Models\GuestGroup;
 use App\Models\Payer;
@@ -77,7 +78,14 @@ function seedWeddingGraph(string $currency = 'LAK', ?string $receiptPath = null)
     // Payers are RESTRICT parents of payments: the delete must remove payments first.
     $payer = DB::table('payers')->insertGetId(['wedding_id' => $wedding, 'name' => 'Groom', 'created_at' => $now]);
     $expense = DB::table('expenses')->insertGetId(expenseRow($wedding, $expenseCategory, $currency));
-    DB::table('expense_payments')->insert([...paymentRow($expense, $currency), 'receipt_path' => $receiptPath, 'payer_id' => $payer]);
+    $payment = DB::table('expense_payments')->insertGetId([...paymentRow($expense, $currency), 'payer_id' => $payer]);
+
+    if ($receiptPath !== null) {
+        DB::table('expense_payment_receipts')->insert([
+            'expense_payment_id' => $payment, 'path' => $receiptPath, 'original_name' => 'receipt.pdf',
+            'mime_type' => 'application/pdf', 'size' => 7, 'created_at' => $now,
+        ]);
+    }
 
     // A soft-deleted expense still holds physical FK references, so deletes must handle it too.
     $trashed = DB::table('expenses')->insertGetId([...expenseRow($wedding, $expenseCategory, $currency), 'deleted_at' => $now]);
@@ -216,9 +224,9 @@ function xlsxPart(string $content, string $part): string
 
 /**
  * A wedding owned by $user with one of every nested resource, including a payment with a
- * receipt path. Records are created through factories; the receipts disk should be faked.
+ * receipt row. Records are created through factories; the receipts disk should be faked.
  *
- * @return array{wedding: Wedding, category: Category, payer: Payer, exchangeRate: ExchangeRate, revenue: Revenue, giftEnvelope: GiftEnvelope, expense: Expense, payment: ExpensePayment}
+ * @return array{wedding: Wedding, category: Category, payer: Payer, exchangeRate: ExchangeRate, revenue: Revenue, giftEnvelope: GiftEnvelope, expense: Expense, payment: ExpensePayment, receipt: ExpensePaymentReceipt}
  */
 function weddingGraphFor(User $user): array
 {
@@ -226,7 +234,7 @@ function weddingGraphFor(User $user): array
     $expense = Expense::factory()->for($wedding)->invoiced()->create();
     $payer = Payer::factory()->for($wedding)->create();
     $payment = ExpensePayment::factory()->for($expense)->create(['amount' => '100000.00', 'payer_id' => $payer->id]);
-    $payment->forceFill(['receipt_path' => "payments/{$payment->id}/receipt.png", 'receipt_original_name' => 'receipt.png', 'receipt_mime_type' => 'image/png', 'receipt_size' => 10])->save();
+    $receipt = ExpensePaymentReceipt::factory()->for($payment, 'payment')->create();
 
     return [
         'wedding' => $wedding,
@@ -238,6 +246,7 @@ function weddingGraphFor(User $user): array
         'giftEnvelope' => GiftEnvelope::factory()->for($wedding)->create(),
         'expense' => $expense,
         'payment' => $payment,
+        'receipt' => $receipt,
     ];
 }
 

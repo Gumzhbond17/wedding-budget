@@ -44,7 +44,12 @@
       "PowerShell(git push origin feat/actual-money-report-and-payers:main)",
       "PowerShell(git merge --ff-only origin/main)",
       "PowerShell(git stash push .claude/settings.json)",
-      "PowerShell(git pull --ff-only)"
+      "PowerShell(git pull --ff-only)",
+      "Bash(git mv *)",
+      "Bash(sed -i \"s/payments\\\\.0\\\\.receipt', null\\)/payments.0.receipts', []\\)/; s/payments\\\\.1\\\\.receipt', null\\)/payments.1.receipts', []\\)/\" tests/Feature/Http/ExpenseApiTest.php)",
+      "Bash(sed -i \"s/assertJsonPath\\('data.receipt', null\\);/assertJsonPath\\('data.receipts', []\\);/\" tests/Feature/Http/ExpensePaymentApiTest.php)",
+      "Bash(python - \"C:/Users/THIPPH~1.P/AppData/Local/Temp/claude/819a39eb5af3031e/5befac65-8d52-4406-91af-9d207f80c4a0/scratchpad/receipts_block.php\" tests/Feature/Http/ExpensePaymentApiTest.php)",
+      "Bash(/c/Users/thipphavanh.p/.config/herd/bin/php85/php.exe vendor/bin/pint --dirty --format agent)"
     ],
     "additionalDirectories": [
       "c:\\Users\\thipphavanh.p\\Herd\\wedding-budget\\frontend\\app\\pages\\weddings\\[weddingId]\\expenses"
