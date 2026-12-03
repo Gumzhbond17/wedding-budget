@@ -1,6 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import type { Dashboard, Money } from '~/types/api'
-import { absolute, compactMoney, gapState, hasActivity, signOf, truncateLabel } from '~/utils/dashboard'
+import { absolute, barGradient, compactMoney, cssGradient, gapState, hasActivity, signOf, truncateLabel, withAlpha } from '~/utils/dashboard'
+
+describe('chart gradients', () => {
+  it('turns a hex colour into rgb with alpha', () => {
+    expect(withAlpha('#2a78d6', 0.45)).toBe('rgb(42 120 214 / 0.45)')
+    expect(withAlpha('#000000', 1)).toBe('rgb(0 0 0 / 1)')
+  })
+
+  it('builds the matching CSS gradient for legend swatches', () => {
+    expect(cssGradient('#ffffff')).toBe('linear-gradient(135deg, #ffffff, rgb(255 255 255 / 0.45))')
+  })
+
+  it('falls back to the solid colour before the chart is laid out', () => {
+    const chart = { ctx: {} as CanvasRenderingContext2D }
+
+    expect(barGradient('#2a78d6')({ chart })).toBe('#2a78d6')
+  })
+})
 
 const lak = (amount: string): Money => ({ amount, currency: 'LAK' })
 

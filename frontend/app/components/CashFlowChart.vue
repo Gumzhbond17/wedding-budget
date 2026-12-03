@@ -24,14 +24,14 @@ const data = computed<ChartData<'bar'>>(() => ({
     {
       label: t('dashboard.cashFlow.inflow'),
       data: props.months.map(month => chartValue(month.inflow.amount)),
-      backgroundColor: palette.value.series[0],
+      backgroundColor: barGradient(palette.value.series[0]!),
       borderRadius: 4,
       borderSkipped: 'start'
     },
     {
       label: t('dashboard.cashFlow.outflow'),
       data: props.months.map(month => chartValue(month.outflow.amount)),
-      backgroundColor: palette.value.series[1],
+      backgroundColor: barGradient(palette.value.series[1]!),
       borderRadius: 4,
       borderSkipped: 'start'
     }

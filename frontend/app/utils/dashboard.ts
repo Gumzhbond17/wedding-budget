@@ -101,7 +101,6 @@ export interface ChartPalette {
   health: Record<BudgetHealth, string>
   text: string
   grid: string
-  surface: string
 }
 
 /**
@@ -117,9 +116,7 @@ export function chartPalette(dark: boolean): ChartPalette {
         planned: '#52514e',
         health: { green: '#0ca30c', amber: '#fab219', red: '#d03b3b' },
         text: '#c3c2b7',
-        grid: '#2c2c2a',
-        // Nuxt UI's dark card background (neutral-900, slate): the slice gaps blend in.
-        surface: '#0f172a'
+        grid: '#2c2c2a'
       }
     : {
         series: ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'],
@@ -127,7 +124,69 @@ export function chartPalette(dark: boolean): ChartPalette {
         planned: '#c3c2b7',
         health: { green: '#0ca30c', amber: '#fab219', red: '#d03b3b' },
         text: '#52514e',
-        grid: '#e1e0d9',
-        surface: '#ffffff'
+        grid: '#e1e0d9'
       }
+}
+
+/** `#rrggbb` plus an alpha (0–1) as `rgb(r g b / a)`, for gradient stops that fade a colour out. */
+export function withAlpha(hex: string, alpha: number): string {
+  const value = Number.parseInt(hex.slice(1), 16)
+
+  return `rgb(${(value >> 16) & 255} ${(value >> 8) & 255} ${value & 255} / ${alpha})`
+}
+
+/** CSS twin of the canvas gradients, for legend swatches drawn as HTML. */
+export function cssGradient(hex: string): string {
+  return `linear-gradient(135deg, ${hex}, ${withAlpha(hex, 0.45)})`
+}
+
+/** The slice of a Chart.js scriptable context that the gradient builders read. */
+interface GradientContext {
+  chart: {
+    ctx: CanvasRenderingContext2D
+    chartArea?: { top: number, bottom: number, left: number, right: number }
+  }
+}
+
+/**
+ * Bar fill: full colour at the top fading to 45% at the baseline, so tall bars glow and the
+ * value end stays the strongest. Gradients need the laid-out chart area, which does not exist
+ * on Chart.js's first (measuring) pass: the solid colour is returned until it does. Canvas
+ * gradients are cheap to build, so one per draw beats caching and invalidating on resize.
+ */
+export function barGradient(hex: string) {
+  return ({ chart }: GradientContext): CanvasGradient | string => {
+    if (!chart.chartArea) {
+      return hex
+    }
+
+    const gradient = chart.ctx.createLinearGradient(0, chart.chartArea.top, 0, chart.chartArea.bottom)
+    gradient.addColorStop(0, hex)
+    gradient.addColorStop(1, withAlpha(hex, 0.45))
+
+    return gradient
+  }
+}
+
+/**
+ * Doughnut slice fill: radial from the hole (lighter) to the rim (full colour), so every
+ * slice keeps its own hue end to end and stays tellable apart from its neighbours.
+ * `cutout` is the doughnut's hole as a share of the radius (0.62 for '62%').
+ */
+export function arcGradient(hex: string, cutout: number) {
+  return ({ chart }: GradientContext): CanvasGradient | string => {
+    if (!chart.chartArea) {
+      return hex
+    }
+
+    const { top, bottom, left, right } = chart.chartArea
+    const x = (left + right) / 2
+    const y = (top + bottom) / 2
+    const outer = Math.min(right - left, bottom - top) / 2
+    const gradient = chart.ctx.createRadialGradient(x, y, outer * cutout, x, y, outer)
+    gradient.addColorStop(0, withAlpha(hex, 0.55))
+    gradient.addColorStop(1, hex)
+
+    return gradient
+  }
 }

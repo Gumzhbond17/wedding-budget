@@ -21,14 +21,19 @@ const palette = useChartTheme()
 
 const colors = computed(() => props.slices.map((_slice, index) => palette.value.series[index] ?? palette.value.neutral))
 
+// The doughnut's hole as a share of the radius; the slice gradients start at its edge.
+const CUTOUT = 0.62
+
 const data = computed<ChartData<'doughnut'>>(() => ({
   labels: props.slices.map(slice => categoryName(slice.name)),
   datasets: [{
     data: props.slices.map(slice => chartValue(slice.paid.amount)),
-    backgroundColor: colors.value,
-    // A 2px surface-coloured gap between slices.
-    borderColor: palette.value.surface,
-    borderWidth: 2
+    // Chart.js takes one scriptable fill per dataset, called per slice with its index.
+    backgroundColor: context => arcGradient(colors.value[context.dataIndex] ?? palette.value.neutral, CUTOUT)(context),
+    // A real 2px gap between slices: the cards are translucent glass, so a border painted
+    // in a "card colour" would show as a solid line instead of the background.
+    borderWidth: 0,
+    spacing: 2
   }]
 }))
 
@@ -36,7 +41,7 @@ const options = computed<ChartOptions<'doughnut'>>(() => ({
   responsive: true,
   maintainAspectRatio: false,
   animation: false,
-  cutout: '62%',
+  cutout: `${CUTOUT * 100}%`,
   plugins: {
     legend: { display: false },
     tooltip: {
@@ -88,7 +93,7 @@ const options = computed<ChartOptions<'doughnut'>>(() => ({
         >
           <span
             class="size-3 shrink-0 rounded-sm"
-            :style="{ background: colors[index] }"
+            :style="{ background: cssGradient(colors[index]!) }"
           />
           <span class="min-w-0 flex-1 truncate text-highlighted">{{ categoryName(slice.name) }}</span>
           <span class="tabular-nums text-muted">{{ $t('dashboard.breakdown.share', { percent: slice.share_percent }) }}</span>

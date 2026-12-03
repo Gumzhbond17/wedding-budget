@@ -45,6 +45,105 @@
 }
 
 /*
+ * Glassmorphism theme.
+ *
+ * Nuxt UI paints every surface (cards, inputs, menus, modals, toasts, table headers) with
+ * the --ui-bg* tokens, so making those tokens translucent turns the whole app to glass at
+ * once, with no per-page classes. The backdrop blur that makes glass readable is added to
+ * each floating surface's slot in app.config.ts. Glass needs something colourful behind it,
+ * so the body gets a fixed gradient instead of Nuxt UI's flat bg-default.
+ *
+ * These rules are unlayered: they beat Nuxt UI's token defaults (in @layer theme) and its
+ * body background (in @layer base) without !important. .dark comes after :root so it wins
+ * at equal specificity.
+ *
+ * --glass-solid is an opaque fallback for the few places that cannot blur (native <option>
+ * lists, print).
+ */
+:root {
+  --ui-bg: rgb(255 255 255 / 0.55);
+  --ui-bg-muted: rgb(255 255 255 / 0.4);
+  --ui-bg-elevated: color-mix(in oklab, var(--ui-color-neutral-100) 65%, transparent);
+  --ui-bg-accented: color-mix(in oklab, var(--ui-color-neutral-200) 70%, transparent);
+  --ui-border: rgb(255 255 255 / 0.7);
+  --ui-border-muted: color-mix(in oklab, var(--ui-color-neutral-200) 60%, transparent);
+  --ui-border-accented: color-mix(in oklab, var(--ui-color-neutral-300) 75%, transparent);
+  --glass-solid: #fff;
+  --glass-shadow: 0 8px 32px rgb(15 23 42 / 0.08);
+  --glass-backdrop:
+    radial-gradient(at 0% 0%, rgb(0 220 130 / 0.28) 0, transparent 45%),
+    radial-gradient(at 100% 0%, rgb(244 114 182 / 0.22) 0, transparent 45%),
+    radial-gradient(at 100% 100%, rgb(56 189 248 / 0.22) 0, transparent 50%),
+    radial-gradient(at 0% 100%, rgb(250 204 21 / 0.16) 0, transparent 45%),
+    #f4f7f6;
+}
+
+.dark {
+  --ui-bg: color-mix(in oklab, var(--ui-color-neutral-900) 55%, transparent);
+  --ui-bg-muted: color-mix(in oklab, var(--ui-color-neutral-800) 45%, transparent);
+  --ui-bg-elevated: color-mix(in oklab, var(--ui-color-neutral-800) 60%, transparent);
+  --ui-bg-accented: color-mix(in oklab, var(--ui-color-neutral-700) 65%, transparent);
+  --ui-border: rgb(255 255 255 / 0.1);
+  --ui-border-muted: rgb(255 255 255 / 0.12);
+  --ui-border-accented: rgb(255 255 255 / 0.18);
+  --glass-solid: var(--ui-color-neutral-900);
+  --glass-shadow: 0 8px 32px rgb(0 0 0 / 0.35);
+  --glass-backdrop:
+    radial-gradient(at 0% 0%, rgb(0 193 106 / 0.25) 0, transparent 45%),
+    radial-gradient(at 100% 0%, rgb(219 39 119 / 0.18) 0, transparent 45%),
+    radial-gradient(at 100% 100%, rgb(14 165 233 / 0.18) 0, transparent 50%),
+    radial-gradient(at 0% 100%, rgb(124 58 237 / 0.16) 0, transparent 45%),
+    var(--ui-color-neutral-950);
+}
+
+body {
+  background: var(--glass-backdrop);
+  /* Fixed: the colour blobs stay put while content scrolls over them, which is what
+     makes the blur visible on long pages. */
+  background-attachment: fixed;
+}
+
+/* Native dropdown lists are drawn by the OS and cannot blur: keep them opaque. */
+option,
+optgroup {
+  background: var(--glass-solid);
+}
+
+/* SweetAlert2 dialogs (useAlert) sit outside Nuxt UI; give them the same glass. */
+.swal2-popup {
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-border);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(24px) saturate(1.5);
+}
+
+/*
+ * Users who ask the OS for less transparency, and printed reports, get opaque surfaces:
+ * glass costs contrast, and print engines drop backdrop-filter anyway.
+ */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --ui-bg: #fff;
+    --ui-bg-muted: var(--ui-color-neutral-50);
+    --ui-bg-elevated: var(--ui-color-neutral-100);
+    --ui-bg-accented: var(--ui-color-neutral-200);
+  }
+
+  .dark {
+    --ui-bg: var(--ui-color-neutral-900);
+    --ui-bg-muted: var(--ui-color-neutral-800);
+    --ui-bg-elevated: var(--ui-color-neutral-800);
+    --ui-bg-accented: var(--ui-color-neutral-700);
+  }
+}
+
+@media print {
+  body {
+    background: #fff;
+  }
+}
+
+/*
  * flatpickr theme (DateInput). The stock stylesheet is light-only with hard-coded blue, so
  * these rules map it onto Nuxt UI's tokens: the calendar follows the primary color and
  * dark mode like every other control. Selectors repeat the stock ones at equal specificity
@@ -68,7 +167,7 @@
 
 .flatpickr-current-month .flatpickr-monthDropdown-months,
 .flatpickr-current-month .flatpickr-monthDropdown-months .flatpickr-monthDropdown-month {
-  background: var(--ui-bg);
+  background: var(--glass-solid);
 }
 
 .flatpickr-current-month .flatpickr-monthDropdown-months:hover,
