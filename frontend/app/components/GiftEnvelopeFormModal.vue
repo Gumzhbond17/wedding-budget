@@ -251,6 +251,7 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
     <template #footer>
       <div class="flex w-full flex-wrap justify-end gap-2">
         <UButton
+          icon="i-lucide-x"
           :label="$t('common.cancel')"
           color="neutral"
           variant="ghost"
@@ -258,6 +259,7 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
         />
         <UButton
           v-if="!envelope"
+          icon="i-lucide-save-plus"
           :label="$t('giftEnvelopes.form.saveAndAdd')"
           color="neutral"
           variant="outline"
@@ -267,6 +269,7 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
         <UButton
           type="submit"
           form="gift-envelope-form"
+          icon="i-lucide-save"
           :label="$t('common.save')"
           :loading="submitting"
         />

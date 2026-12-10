@@ -98,6 +98,7 @@ async function confirm(): Promise<void> {
     <template #footer>
       <div class="flex w-full justify-end gap-2">
         <UButton
+          icon="i-lucide-x"
           :label="$t('common.cancel')"
           color="neutral"
           variant="ghost"

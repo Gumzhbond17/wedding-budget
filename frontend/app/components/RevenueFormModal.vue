@@ -289,6 +289,7 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
     <template #footer>
       <div class="flex w-full justify-end gap-2">
         <UButton
+          icon="i-lucide-x"
           :label="$t('common.cancel')"
           color="neutral"
           variant="ghost"
@@ -297,6 +298,7 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
         <UButton
           type="submit"
           form="revenue-form"
+          icon="i-lucide-save"
           :label="$t('common.save')"
           :loading="submitting"
         />
