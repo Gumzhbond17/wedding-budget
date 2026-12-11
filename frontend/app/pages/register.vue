@@ -96,9 +96,8 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
         name="password"
         required
       >
-        <UInput
+        <PasswordInput
           v-model="state.password"
-          type="password"
           autocomplete="new-password"
           class="w-full"
         />
@@ -109,9 +108,8 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
         name="password_confirmation"
         required
       >
-        <UInput
+        <PasswordInput
           v-model="state.password_confirmation"
-          type="password"
           autocomplete="new-password"
           class="w-full"
         />

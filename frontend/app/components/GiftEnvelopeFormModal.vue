@@ -154,6 +154,7 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
 <template>
   <UModal
     v-model:open="open"
+    scrollable
     :title="envelope ? $t('giftEnvelopes.form.editTitle') : $t('giftEnvelopes.form.createTitle')"
   >
     <template #body>
@@ -217,7 +218,7 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
                 {{ $t('guestGroups.manage') }}
               </ULink>
             </template>
-            <USelect
+            <Select2Input
               v-model="state.guest_group_id"
               :items="groupItems"
               class="w-full"

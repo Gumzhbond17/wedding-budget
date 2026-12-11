@@ -76,9 +76,8 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
         name="password"
         required
       >
-        <UInput
+        <PasswordInput
           v-model="state.password"
-          type="password"
           autocomplete="current-password"
           class="w-full"
         />

@@ -9,6 +9,8 @@
     "cancel": "Cancel",
     "clearDate": "Clear date",
     "pickDate": "Pick a date",
+    "searchOptions": "Search",
+    "noMatches": "No matches",
     "delete": "Delete",
     "deleteItem": "Delete {name}",
     "edit": "Edit",
@@ -228,7 +230,9 @@
       "name": "Name",
       "email": "Email",
       "password": "Password",
-      "passwordConfirmation": "Confirm password"
+      "passwordConfirmation": "Confirm password",
+      "showPassword": "Show password",
+      "hidePassword": "Hide password"
     },
     "login": {
       "title": "Log in",

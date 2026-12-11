@@ -10,6 +10,8 @@
     "cancel": "ຍົກເລີກ",
     "clearDate": "ລຶບວັນທີ",
     "pickDate": "ເລືອກວັນທີ",
+    "searchOptions": "ຄົ້ນຫາ",
+    "noMatches": "ບໍ່ພົບລາຍການ",
     "delete": "ລຶບ",
     "deleteItem": "ລຶບ {name}",
     "edit": "ແກ້ໄຂ",
@@ -229,7 +231,9 @@
       "name": "ຊື່",
       "email": "ອີເມວ",
       "password": "ລະຫັດຜ່ານ",
-      "passwordConfirmation": "ຢືນຢັນລະຫັດຜ່ານ"
+      "passwordConfirmation": "ຢືນຢັນລະຫັດຜ່ານ",
+      "showPassword": "ສະແດງລະຫັດຜ່ານ",
+      "hidePassword": "ເຊື່ອງລະຫັດຜ່ານ"
     },
     "login": {
       "title": "ເຂົ້າສູ່ລະບົບ",

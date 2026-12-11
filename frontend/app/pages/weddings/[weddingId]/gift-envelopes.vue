@@ -391,14 +391,14 @@ async function askDelete(envelope: GiftEnvelope): Promise<void> {
           :aria-label="$t('giftEnvelopes.search')"
           class="col-span-2 w-full lg:col-span-1"
         />
-        <USelect
+        <Select2Input
           :model-value="filters.guest_group_id ?? ALL"
           :items="groupFilterItems"
           :aria-label="$t('giftEnvelopes.fields.group')"
           class="w-full"
           @update:model-value="setFilter('guest_group_id', $event === ALL ? undefined : $event)"
         />
-        <USelect
+        <Select2Input
           :model-value="filters.side ?? ALL"
           :items="sideFilterItems"
           :aria-label="$t('giftEnvelopes.fields.side')"
@@ -407,7 +407,7 @@ async function askDelete(envelope: GiftEnvelope): Promise<void> {
         />
         <!-- Sort field, then a button flipping ascending / descending. -->
         <div class="col-span-2 flex min-w-0 gap-1 lg:col-span-1">
-          <USelect
+          <Select2Input
             :model-value="sortField"
             :items="sortItems"
             :aria-label="$t('giftEnvelopes.sortLabel')"
