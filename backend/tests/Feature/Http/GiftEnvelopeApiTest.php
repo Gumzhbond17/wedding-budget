@@ -212,7 +212,7 @@ it('empties the amount of an envelope again, making it a draft', function () {
         ->assertJsonPath('data.is_draft', true);
 });
 
-it('searches, filters, sorts and paginates envelopes, with totals per group for the whole wedding', function () {
+it('searches, filters, sorts and paginates envelopes, with totals per group following the other filters', function () {
     [$user, $wedding] = envelopeOwner();
     $friends = guestGroupId($wedding, 'Friends');
     $colleagues = guestGroupId($wedding, 'Colleagues');
@@ -233,13 +233,65 @@ it('searches, filters, sorts and paginates envelopes, with totals per group for 
         ->assertJsonPath('data.0.full_name', 'Mr Bounmy Keo')
         ->assertJsonPath('data.0.guest_group.name', 'Friends')
         ->assertJsonPath('meta.summary.count', 4)
-        ->assertJsonPath('meta.summary.total', ['amount' => '1900000.00', 'currency' => 'LAK']);
+        ->assertJsonPath('meta.summary.total', ['amount' => '1900000.00', 'currency' => 'LAK'])
+        ->assertJsonPath('meta.summary.filtered', ['count' => 2, 'total' => ['amount' => '800000.00', 'currency' => 'LAK']]);
 
-    // Every group of the wedding, in Settings order, with zeros when unused.
+    // Every group of the wedding, in Settings order, with zeros when unused. Search and dates
+    // apply; the group filter itself does not, so the other groups can still be chosen.
     expect(collect($response->json('meta.summary.groups'))->pluck('total.amount', 'name')->all())->toBe([
         "Groom's family" => '0.00', "Bride's family" => '0.00', 'Relatives' => '0.00',
-        'Friends' => '1000000.00', 'Colleagues' => '900000.00', 'Neighbors' => '0.00', 'Other' => '0.00',
+        'Friends' => '800000.00', 'Colleagues' => '900000.00', 'Neighbors' => '0.00', 'Other' => '0.00',
     ]);
+});
+
+it('counts each group, side and draft line as the number of rows choosing it lists', function () {
+    [$user, $wedding] = envelopeOwner();
+    $friends = guestGroupId($wedding, 'Friends');
+    $envelope = fn (?int $group, ?string $side, ?string $amount) => GiftEnvelope::factory()->for($wedding)
+        ->create(['guest_group_id' => $group, 'side' => $side, 'amount' => $amount, 'received_date' => '2027-02-20']);
+    $envelope($friends, 'groom', '100000.00');
+    $envelope($friends, 'bride', '200000.00');
+    $envelope($friends, 'bride', null); // draft
+    $envelope(null, 'bride', '400000.00');
+    $envelope(null, null, '800000.00');
+
+    $list = fn (array $query) => $this->actingAs($user)
+        ->getJson(route('v1.weddings.gift-envelopes.index', ['wedding' => $wedding, ...$query]))->assertOk();
+
+    // Groups follow the side filter; sides keep every figure so the user can switch.
+    $list(['side' => 'bride'])
+        ->assertJsonPath('meta.total', 3)
+        ->assertJsonPath('meta.summary.count', 5)
+        ->assertJsonPath('meta.summary.filtered.count', 3)
+        ->assertJsonPath('meta.summary.filtered.total.amount', '600000.00')
+        ->assertJsonPath('meta.summary.groups.3.count', 2)
+        ->assertJsonPath('meta.summary.groups.3.total.amount', '200000.00')
+        ->assertJsonPath('meta.summary.ungrouped.count', 1)
+        ->assertJsonPath('meta.summary.sides.groom.count', 1)
+        ->assertJsonPath('meta.summary.drafts', 1);
+
+    $list(['side' => 'bride', 'guest_group_id' => $friends])
+        ->assertJsonPath('meta.total', 2)
+        ->assertJsonPath('meta.summary.filtered.count', 2)
+        ->assertJsonPath('meta.summary.sides.groom.count', 1)
+        ->assertJsonPath('meta.summary.ungrouped.count', 1);
+
+    // none: envelopes with no group yet.
+    $list(['guest_group_id' => 'none'])
+        ->assertJsonPath('meta.total', 2)
+        ->assertJsonPath('meta.summary.filtered.total.amount', '1200000.00')
+        ->assertJsonPath('meta.summary.sides.bride.count', 1)
+        ->assertJsonPath('meta.summary.sides.none.count', 1)
+        ->assertJsonPath('meta.summary.drafts', 0);
+
+    $list(['draft' => 1])
+        ->assertJsonPath('meta.total', 1)
+        ->assertJsonPath('meta.summary.filtered.count', 1)
+        ->assertJsonPath('meta.summary.sides.bride.count', 1)
+        ->assertJsonPath('meta.summary.sides.groom.count', 0);
+
+    $this->getJson(route('v1.weddings.gift-envelopes.index', ['wedding' => $wedding, 'guest_group_id' => 'all']))
+        ->assertUnprocessable()->assertJsonValidationErrors('guest_group_id');
 });
 
 it('matches LIKE wildcards in the search literally', function () {

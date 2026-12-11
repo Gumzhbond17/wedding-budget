@@ -84,4 +84,22 @@ class GiftEnvelope extends Model
     {
         $query->where(fn (Builder $query) => $query->whereNull('amount')->orWhereNull('received_date'));
     }
+
+    /**
+     * Search and date filters, shared by the list and its summary so their counts always agree.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function matching(Builder $query, ?string $search, ?string $dateFrom, ?string $dateTo): void
+    {
+        $query
+            // MySQL's default LIKE escape character is the backslash.
+            ->when($search, fn (Builder $query, string $search) => $query->whereLike(
+                'full_name',
+                '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search).'%',
+            ))
+            ->when($dateFrom, fn (Builder $query, string $from) => $query->where('received_date', '>=', $from))
+            ->when($dateTo, fn (Builder $query, string $to) => $query->where('received_date', '<=', $to));
+    }
 }

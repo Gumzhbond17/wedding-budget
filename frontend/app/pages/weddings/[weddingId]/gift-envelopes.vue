@@ -5,7 +5,7 @@ import type { GiftEnvelope, GiftEnvelopeSummary, PaginatedResponse, WeddingSide 
 /**
  * Invitation card money, one row per guest. Amounts are in the base currency and count as
  * received revenue on the dashboard. Filters and page live in the URL like the other lists;
- * the totals per group cover the whole wedding, whatever the filters.
+ * the totals per side and group are filter buttons, each counting the rows a click lists.
  *
  * Drafts (saved without an amount or a date) carry a badge and count in no total; the
  * summary links to them (?draft=1) so they can be completed.
@@ -46,6 +46,8 @@ type SortField = typeof SORT_FIELDS[number]
 /** Oldest first: the order the envelopes were entered. */
 const DEFAULT_SORT = 'created_at'
 const ALL = 'all'
+/** Group filter value for envelopes with no group yet; same string as the API. */
+const NO_GROUP = 'none'
 
 function read(key: string): string | undefined {
   const value = route.query[key]
@@ -64,8 +66,8 @@ const filters = computed(() => {
 
   return {
     search: read('search')?.slice(0, 150),
-    // Any positive id: one of another wedding simply matches nothing.
-    guest_group_id: group && /^[1-9]\d{0,9}$/.test(group) ? group : undefined,
+    // "none" or any positive id: one of another wedding simply matches nothing.
+    guest_group_id: group && (group === NO_GROUP || /^[1-9]\d{0,9}$/.test(group)) ? group : undefined,
     side: side && (SIDE_OPTIONS as readonly string[]).includes(side) ? side as SideOption : undefined,
     draft: read('draft') === '1' ? '1' : undefined,
     date_from: from && DATE.test(from) ? from : undefined,
@@ -140,7 +142,8 @@ onBeforeUnmount(() => clearTimeout(searchTimer))
 
 const groupFilterItems = computed(() => [
   { value: ALL, label: t('giftEnvelopes.allGroups') },
-  ...lookups.guestGroups.value.map(group => ({ value: String(group.id), label: groupName(group.name) }))
+  ...lookups.guestGroups.value.map(group => ({ value: String(group.id), label: groupName(group.name) })),
+  { value: NO_GROUP, label: groupName(null) }
 ])
 const sideFilterItems = computed(() => [
   { value: ALL, label: t('giftEnvelopes.allSides') },
@@ -170,7 +173,11 @@ const range = computed(() => ({
   total: total.value
 }))
 
+/** Only the latest request may fill the page: quick clicks on filters can answer out of order. */
+let latestLoad = 0
+
 async function load(): Promise<void> {
+  const current = ++latestLoad
   loading.value = true
 
   try {
@@ -178,6 +185,9 @@ async function load(): Promise<void> {
       `/weddings/${weddingId.value}/gift-envelopes`,
       { query: apiQuery.value }
     )
+    if (current !== latestLoad) {
+      return
+    }
     envelopes.value = response.data
     summary.value = response.meta.summary
     total.value = response.meta.total
@@ -185,15 +195,30 @@ async function load(): Promise<void> {
   } catch {
     // Toasted by useApi.
   } finally {
-    loading.value = false
+    if (current === latestLoad) {
+      loading.value = false
+    }
   }
 }
 
 watch([weddingId, apiQuery], load, { immediate: true, deep: true })
 
-const usedGroups = computed(() => summary.value?.groups.filter(group => group.count > 0) ?? [])
+/**
+ * Groups with envelopes under the other filters, then "not specified". The active one stays
+ * even at zero, so it can be clicked off again.
+ */
+const groupTotals = computed(() => {
+  if (!summary.value) {
+    return []
+  }
 
-/** Groom's and bride's side always shown (a zero is informative); "not specified" only when used. */
+  return [
+    ...summary.value.groups.map(({ id, name, count, total }) => ({ value: String(id), name: groupName(name), count, total })),
+    { value: NO_GROUP, name: groupName(null), ...summary.value.ungrouped }
+  ].filter(group => group.count > 0 || group.value === filters.value.guest_group_id)
+})
+
+/** Groom's and bride's side always shown (a zero is informative); "not specified" only when used or active. */
 const sideTotals = computed(() => {
   const sides = summary.value?.sides
 
@@ -202,7 +227,7 @@ const sideTotals = computed(() => {
   }
 
   return SIDE_OPTIONS
-    .filter(side => side !== NO_SIDE || sides.none.count > 0)
+    .filter(side => side !== NO_SIDE || sides.none.count > 0 || filters.value.side === NO_SIDE)
     .map(side => ({ side, ...sides[side] }))
 })
 
@@ -311,17 +336,20 @@ async function askDelete(envelope: GiftEnvelope): Promise<void> {
       </div>
     </div>
 
-    <!-- Totals for the whole wedding: overall, then each group that has envelopes. -->
+    <!-- Totals of the filtered list, then per side and per group. Shown while the wedding has
+         any envelope, so a filter that matches nothing can still be clicked off. -->
     <UCard
       v-if="summary && summary.count > 0"
       :ui="{ body: 'p-4 sm:p-4' }"
     >
       <div class="flex flex-wrap items-baseline justify-between gap-2">
         <p class="text-sm text-muted">
-          {{ $t('giftEnvelopes.totalCount', { count: summary.count }, summary.count) }}
+          {{ hasFilters
+            ? $t('giftEnvelopes.filteredCount', { count: summary.filtered.count, total: summary.count })
+            : $t('giftEnvelopes.totalCount', { count: summary.count }, summary.count) }}
         </p>
         <p class="text-2xl font-semibold text-highlighted tabular-nums">
-          {{ format(summary.total) }}
+          {{ format(summary.filtered.total) }}
         </p>
       </div>
       <!-- Per side first: the split the two families settle between them. A tile filters the
@@ -342,25 +370,27 @@ async function askDelete(envelope: GiftEnvelope): Promise<void> {
           <span class="block text-lg font-semibold tabular-nums text-highlighted">{{ format(item.total) }}</span>
         </button>
       </div>
-      <ul class="mt-3 grid gap-x-6 gap-y-1 border-t border-default pt-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+      <!-- Per group, same behaviour. The negative margin keeps the text aligned with the card
+           while the hover and active background extends past it. -->
+      <ul
+        v-if="groupTotals.length > 0"
+        class="mt-3 grid gap-x-6 gap-y-0.5 border-t border-default pt-3 text-sm sm:grid-cols-2 lg:grid-cols-3"
+      >
         <li
-          v-for="group in usedGroups"
-          :key="group.id"
-          class="flex items-baseline justify-between gap-3"
+          v-for="group in groupTotals"
+          :key="group.value"
+          class="-mx-2"
         >
-          <span class="text-muted">
-            {{ groupName(group.name) }} · {{ group.count }}
-          </span>
-          <span class="tabular-nums text-highlighted">{{ format(group.total) }}</span>
-        </li>
-        <li
-          v-if="summary.ungrouped.count > 0"
-          class="flex items-baseline justify-between gap-3"
-        >
-          <span class="text-muted">
-            {{ groupName(null) }} · {{ summary.ungrouped.count }}
-          </span>
-          <span class="tabular-nums text-highlighted">{{ format(summary.ungrouped.total) }}</span>
+          <button
+            type="button"
+            class="flex w-full items-baseline justify-between gap-3 rounded-md px-2 py-1 text-start transition-colors"
+            :class="filters.guest_group_id === group.value ? 'bg-primary/10 ring ring-inset ring-primary' : 'hover:bg-elevated'"
+            :aria-pressed="filters.guest_group_id === group.value"
+            @click="setFilter('guest_group_id', filters.guest_group_id === group.value ? undefined : group.value)"
+          >
+            <span class="min-w-0 text-muted">{{ group.name }} · {{ group.count }}</span>
+            <span class="shrink-0 tabular-nums text-highlighted">{{ format(group.total) }}</span>
+          </button>
         </li>
       </ul>
       <!-- Drafts count in no total; this toggles the list to them so they can be completed. -->

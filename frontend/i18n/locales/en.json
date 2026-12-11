@@ -114,6 +114,7 @@
       "received_date": "Received date"
     },
     "totalCount": "No envelopes | 1 envelope | {count} envelopes",
+    "filteredCount": "{count} of {total} envelopes",
     "fields": {
       "fullName": "Full name",
       "group": "Group",

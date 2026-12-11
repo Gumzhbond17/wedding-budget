@@ -160,9 +160,14 @@ RSVP or seating.
   deletes that estimate; it is never reduced automatically, so it would otherwise count twice in
   `revenue.total` and the funding gap.
 - The list (`?search=&guest_group_id=&side=&draft=&date_from=&date_to=&sort=&per_page=`; `side`
-  is `groom`, `bride` or `none`; `draft=1` drafts only, `draft=0` complete only) returns `meta.summary`: count and total per guest group
-  for the whole wedding, every group of the wedding listed in Settings order, filters not applied.
-  Search matches any part of the full name; `%` and `_` match literally.
+  is `groom`, `bride` or `none`; `guest_group_id` is an id, or `none` for no group yet; `draft=1`
+  drafts only, `draft=0` complete only) returns `meta.summary`:
+  - `count` and `total`: the whole wedding, filters not applied. `filtered`: the same for the
+    filtered list.
+  - `groups` (every group of the wedding, in Settings order), `ungrouped`, `sides` and `drafts`
+    follow every filter except their own (decided 2026-12-11, replacing "filters not applied").
+    On the page each line is a filter button, so its count is the number of rows a click lists.
+  - Search matches any part of the full name; `%` and `_` match literally.
 - Soft deleted; trashed envelopes are excluded from every total and export.
 - Export (decided 2026-11-25, replacing CSV): `GET /api/v1/weddings/{wedding}/exports/gift-envelopes?format=xlsx|pdf`
   (`format` required), same authorization, rate limit, file naming and soft-delete rules as the

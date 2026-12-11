@@ -115,6 +115,7 @@
       "received_date": "ວັນທີໄດ້ຮັບ"
     },
     "totalCount": "ບໍ່ມີຊອງ | 1 ຊອງ | {count} ຊອງ",
+    "filteredCount": "{count} ຈາກ {total} ຊອງ",
     "fields": {
       "fullName": "ຊື່ ແລະ ນາມສະກຸນ",
       "group": "ກຸ່ມ",

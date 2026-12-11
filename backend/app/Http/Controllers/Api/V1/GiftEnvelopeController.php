@@ -32,19 +32,21 @@ class GiftEnvelopeController extends Controller implements HasMiddleware
     }
 
     /**
-     * The page plus meta.summary: count and total per guest group and per side for the whole
-     * wedding, the number of drafts, and the envelopes with no group yet.
+     * The page plus meta.summary: count and total for the whole wedding and for the filtered
+     * list, then per guest group, per side and for drafts, each following the other filters.
      */
     public function index(ListGiftEnvelopesRequest $request, Wedding $wedding, ListGiftEnvelopes $envelopes, SummarizeGiftEnvelopes $summary): AnonymousResourceCollection
     {
-        $totals = $summary->handle($wedding);
+        $criteria = $request->criteria(ListGiftEnvelopesRequest::DEFAULT_SORT);
+        $totals = $summary->handle($wedding, $criteria);
         $money = fn (string $amount): array => ['amount' => $amount, 'currency' => $wedding->base_currency->value];
 
-        return GiftEnvelopeResource::collection($envelopes->handle($wedding, $request->criteria(ListGiftEnvelopesRequest::DEFAULT_SORT)))
+        return GiftEnvelopeResource::collection($envelopes->handle($wedding, $criteria))
             ->additional(['meta' => ['summary' => [
                 'count' => $totals['count'],
                 'drafts' => $totals['drafts'],
                 'total' => $money($totals['total']),
+                'filtered' => ['count' => $totals['filtered']['count'], 'total' => $money($totals['filtered']['total'])],
                 'ungrouped' => ['count' => $totals['ungrouped']['count'], 'total' => $money($totals['ungrouped']['total'])],
                 'groups' => array_map(fn (array $group): array => [
                     'id' => $group['id'],

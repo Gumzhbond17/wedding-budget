@@ -18,27 +18,19 @@ final class ListGiftEnvelopes
     public function handle(Wedding $wedding, GiftEnvelopeListCriteria $criteria): LengthAwarePaginator
     {
         return $wedding->giftEnvelopes()
-            ->when($criteria->search, fn ($query, string $search) => $query->whereLike('full_name', '%'.$this->escapeLike($search).'%'))
+            ->matching($criteria->search, $criteria->dateFrom, $criteria->dateTo)
             ->with('guestGroup')
-            ->when($criteria->guestGroupId, fn ($query, int $groupId) => $query->where('guest_group_id', $groupId))
+            ->when($criteria->guestGroupId, fn ($query, int|string $groupId) => $groupId === GiftEnvelopeListCriteria::GROUP_NONE
+                ? $query->whereNull('guest_group_id')
+                : $query->where('guest_group_id', $groupId))
             ->when($criteria->side, fn ($query, string $side) => $side === GiftEnvelopeListCriteria::SIDE_NONE
                 ? $query->whereNull('side')
                 : $query->where('side', $side))
             ->when($criteria->draft !== null, fn ($query) => $criteria->draft ? $query->drafts() : $query->counted())
-            ->when($criteria->dateFrom, fn ($query, string $from) => $query->where('received_date', '>=', $from))
-            ->when($criteria->dateTo, fn ($query, string $to) => $query->where('received_date', '<=', $to))
             ->orderBy($criteria->sortColumn, $criteria->sortDirection)
             // Tie-breaker: equal sort values would otherwise shuffle rows between pages.
             ->orderBy('id', $criteria->sortDirection)
             ->paginate($criteria->perPage)
             ->withQueryString();
-    }
-
-    /**
-     * MySQL's default LIKE escape character is the backslash.
-     */
-    private function escapeLike(string $value): string
-    {
-        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
     }
 }

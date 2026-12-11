@@ -140,13 +140,16 @@ export interface GiftEnvelope {
 }
 
 /**
- * meta.summary of the envelope list: the whole wedding, list filters not applied. Counts
+ * meta.summary of the envelope list. count and total cover the whole wedding; drafts, groups,
+ * ungrouped and sides follow every list filter except their own. Counts
  * include drafts; totals do not.
  */
 export interface GiftEnvelopeSummary {
   count: number
   drafts: number
   total: Money
+  /** The envelopes matching every list filter. */
+  filtered: { count: number, total: Money }
   /** Every group of the wedding, in Settings order, zeros when unused. */
   groups: Array<{ id: number, name: string, count: number, total: Money }>
   /** Envelopes with no group yet. */

@@ -11,7 +11,8 @@ use Illuminate\Validation\Rule;
 /**
  * ?search=&guest_group_id=&side=groom&draft=1&date_from=&date_to=&sort=-received_date&per_page=25
  *
- * side is groom, bride, or none for envelopes whose side is not specified yet.
+ * side is groom, bride, or none for envelopes whose side is not specified yet;
+ * guest_group_id is an id, or none for envelopes with no group yet.
  *
  * draft=1 lists only drafts (no amount or no date), draft=0 only complete envelopes.
  *
@@ -45,7 +46,7 @@ class ListGiftEnvelopesRequest extends FormRequest
         return [
             'search' => ['sometimes', 'string', 'max:150'],
             // Any integer: an id of another wedding simply matches nothing in this wedding's list.
-            'guest_group_id' => ['sometimes', 'integer'],
+            'guest_group_id' => ['sometimes', Rule::when($this->input('guest_group_id') !== GiftEnvelopeListCriteria::GROUP_NONE, ['integer'])],
             'side' => ['sometimes', Rule::in([...array_column(WeddingSide::cases(), 'value'), GiftEnvelopeListCriteria::SIDE_NONE])],
             'draft' => ['sometimes', 'boolean'],
             'date_from' => ['sometimes', 'date_format:Y-m-d'],
@@ -58,11 +59,12 @@ class ListGiftEnvelopesRequest extends FormRequest
     public function criteria(string $defaultSort): GiftEnvelopeListCriteria
     {
         $sort = $this->validated('sort', $defaultSort);
+        $group = $this->validated('guest_group_id');
         $search = trim((string) $this->validated('search', ''));
 
         return new GiftEnvelopeListCriteria(
             search: $search === '' ? null : $search,
-            guestGroupId: $this->validated('guest_group_id') === null ? null : (int) $this->validated('guest_group_id'),
+            guestGroupId: $group === null || $group === GiftEnvelopeListCriteria::GROUP_NONE ? $group : (int) $group,
             side: $this->validated('side'),
             draft: $this->validated('draft') === null ? null : $this->boolean('draft'),
             dateFrom: $this->validated('date_from'),
